@@ -274,15 +274,19 @@ function newerEvent(a: PetState, b: PetState): PetState {
  *    свежим событием; ничья — у первого аргумента (на клиенте это локальный
  *    сейв, на сервере — клиентский: действия игрока главнее лежалого сейва).
  * Безымянное яйцо не тикает и событий не имеет — именованная сторона всегда главная.
- * Уход — конец питомца: новый питомец (другой createdAt) побеждает ушедшего целиком.
+ * Уход не пересиливает живого: у ушедшего lastTickAt фиктивный — момент ухода,
+ * вычисленный из чужой памяти о последнем визите, — и он всегда выглядит
+ * «свежее» реальной активности. Живая сторона побеждает целиком; уход
+ * переживает слияние, только если обе стороны насчитали его сами.
  */
 export function mergeStates(a: PetState, b: PetState, config: GameConfig): PetState {
   const timeline = Math.max(a.lastTickAt, b.lastTickAt)
-  // уход необратим: новый питомец (другой createdAt) целиком заменяет ушедшего
-  if (a.ranAwayAt !== null && b.ranAwayAt === null && a.createdAt !== b.createdAt) {
+  // уход необратим, но не заразен: пока хоть одна копия питомца жива,
+  // она и есть правда о визитах — мёртвая копия ей не указ
+  if (a.ranAwayAt !== null && b.ranAwayAt === null) {
     return catchUp(b, timeline, config)
   }
-  if (b.ranAwayAt !== null && a.ranAwayAt === null && a.createdAt !== b.createdAt) {
+  if (b.ranAwayAt !== null && a.ranAwayAt === null) {
     return catchUp(a, timeline, config)
   }
   if (a.name === null || b.name === null) {

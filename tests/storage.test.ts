@@ -492,19 +492,17 @@ describe('mergeStates с ушедшим питомцем', () => {
     expect(mergeStates(freshEgg, gone, DEFAULT_CONFIG)).toEqual(merged)
   })
 
-  it('один питомец: ушедший на одном девайсе уходит и в слиянии со stale-вторым', () => {
+  it('живая сторона побеждает ушедшего, даже если «момент ухода» выглядит свежее', () => {
     const base = hatchedPet(DEFAULT_CONFIG, { createdAt: 0, lastTickAt: 0, lastEventAt: 0 })
+    // девайс A не открывался 10 дней и насчитал уход по своей памяти
     const gone = catchUp(base, 10 * DAY, DEFAULT_CONFIG)
-    const stale = { ...base, lastTickAt: 2 * DAY }
-    expect(mergeStates(gone, stale, DEFAULT_CONFIG).ranAwayAt).toBe(7 * DAY)
-  })
-
-  it('stale-сторона сама досчитывается до того же ухода: слияние симметрично', () => {
-    const base = hatchedPet(DEFAULT_CONFIG, { createdAt: 0, lastTickAt: 0, lastEventAt: 0 })
-    const gone = catchUp(base, 10 * DAY, DEFAULT_CONFIG)
-    const stale = { ...base, lastTickAt: 0 }
-    expect(mergeStates(stale, gone, DEFAULT_CONFIG).ranAwayAt).toBe(7 * DAY)
-    expect(mergeStates(gone, stale, DEFAULT_CONFIG).ranAwayAt).toBe(7 * DAY)
+    // девайс B заходил 6 дней назад: у ушедшего lastTickAt фиктивен (момент
+    // ухода), он «свежее» визита B — но верить ему при слиянии нельзя
+    const stale = { ...base, lastTickAt: 6 * DAY }
+    const merged = mergeStates(gone, stale, DEFAULT_CONFIG)
+    expect(merged.ranAwayAt).toBeNull()
+    expect(merged.lastTickAt).toBe(7 * DAY)
+    expect(mergeStates(stale, gone, DEFAULT_CONFIG).ranAwayAt).toBeNull()
   })
 
   it('другой девайс играл недавно: лежалая сторона (>7 дней) не уносит питомца', () => {
