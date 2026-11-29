@@ -76,6 +76,7 @@ export const en: Strings = {
     headline: (name: string) => `${name} won’t wait anymore…`,
     sub: 'A week without a visit — and the pet left to find an owner who stays around. That’s how Eggo works.',
     restart: 'Take a new egg',
+    contact: 'Contact the author',
   },
 
   actionsAria: 'Actions',

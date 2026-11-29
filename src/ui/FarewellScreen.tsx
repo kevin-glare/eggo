@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useStrings } from './i18n'
 import { track } from '../metrika'
+import { BOT_URL } from '../telegram'
 
 interface FarewellScreenProps {
   /** имя ушедшего питомца — в заголовке прощания */
@@ -9,9 +10,14 @@ interface FarewellScreenProps {
   onRestart: () => void
 }
 
+/** Бот автора: канал связи, если игрок считает прощание ошибкой. */
+const AUTHOR_URL = BOT_URL ?? 'https://t.me/EggoTgBot'
+
 /**
  * Экран прощания: питомца не навещали неделю, и он ушёл искать нового
  * хозяина. Кнопка начинает игру заново — обычный путь CreatePetScreen.
+ * Тихая ссылка на автора: уход должен быть оспоримым, а не приговором
+ * без апелляции — под экраном всегда живой человек.
  */
 export default function FarewellScreen({ name, onRestart }: FarewellScreenProps) {
   const str = useStrings()
@@ -37,6 +43,15 @@ export default function FarewellScreen({ name, onRestart }: FarewellScreenProps)
         >
           <button type="submit">{str.farewell.restart}</button>
         </form>
+        <a
+          className="farewell-contact"
+          href={AUTHOR_URL}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => track('farewell-contact')}
+        >
+          {str.farewell.contact}
+        </a>
       </div>
     </section>
   )

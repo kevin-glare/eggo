@@ -328,6 +328,23 @@ body {
   cursor: default;
 }
 
+/* тихая апелляция под «Взять новое яйцо»: не кнопка, а ссылка-подпись */
+.farewell-contact {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.farewell-contact:active {
+  opacity: 0.6;
+}
+
 .create-pitch {
   margin: 14px 0 0;
   text-align: center;
