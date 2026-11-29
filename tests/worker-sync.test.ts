@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CONFIG } from '../src/game/config'
+import { DEFAULT_CONFIG, DAY } from '../src/game/config'
 import { catchUp, deserialize, serialize } from '../src/game/storage'
 import worker from '../worker/src/index'
 import { resolveSync } from '../worker/src/sync'
@@ -60,7 +60,7 @@ describe('resolveSync — слияние сейвов по полям (стат�
 
   it('оба пусты → пусто', () => {
     const decision = resolveSync(null, null)
-    expect(decision).toEqual({ raw: null, stage: null, minigameBest: {} })
+    expect(decision).toEqual({ raw: null, stage: null, minigameBest: {}, replacedPet: null })
   })
 
   it('безымянный клиентский сейв не перезаписывает именованного питомца, даже если он «новее»', () => {
@@ -109,6 +109,30 @@ describe('resolveSync — слияние сейвов по полям (стат�
     expect(decision.stage).toBe('baby')
     expect(resolveSync(saveAt(1_000), null).stage).toBe('egg')
   })
+
+  it('новый питомец сменил ушедшего в базе → прежний помечается для архива', () => {
+    const gone = serialize(
+      catchUp(hatchedPet(config, { createdAt: 0, lastTickAt: 0, lastEventAt: 0, name: 'Барсик' }), 10 * DAY, config),
+    )
+    const newbie = serialize(
+      hatchedPet(config, { createdAt: 11 * DAY, lastTickAt: 11 * DAY, lastEventAt: 11 * DAY, name: 'Мурзик' }),
+    )
+    const decision = resolveSync(newbie, gone)
+    expect(decision.replacedPet?.createdAt).toBe(0)
+    const merged = decision.raw === null ? null : deserialize(decision.raw, TEST_APPEARANCE)
+    expect(merged?.name).toBe('Мурзик')
+  })
+
+  it('тот же питомец — архива нет', () => {
+    const raw = saveAt(1_000)
+    expect(resolveSync(raw, raw).replacedPet).toBeNull()
+    expect(resolveSync(saveAt(5_000), raw).replacedPet).toBeNull()
+  })
+
+  it('клиент без сервера и пустой клиент — архива нет', () => {
+    expect(resolveSync(saveAt(1_000), null).replacedPet).toBeNull()
+    expect(resolveSync(null, saveAt(1_000)).replacedPet).toBeNull()
+  })
 })
 
 describe('GET /sync — запасной pull состояния из базы', () => {
@@ -145,5 +169,42 @@ describe('GET /sync — запасной pull состояния из базы',
     )
     expect(preflight.headers.get('Access-Control-Allow-Methods')).toContain('GET')
     expect(preflight.headers.get('Access-Control-Max-Age')).not.toBeNull()
+  })
+})
+
+describe('POST /sync — архив сменившегося питомца (departed_pets)', () => {
+  function postSync(db: FakeDb, initData: string, save: string): Promise<Response> {
+    return worker.fetch(
+      new Request('http://api.test/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData, save, tzOffset: 180 }),
+      }),
+      { DB: db, BOT_TOKEN, ALLOWED_ORIGIN: 'https://eggotg.ru' },
+    )
+  }
+
+  it('питомец в базе сменился другим: старый сейв уходит в архив, новый — в users', async () => {
+    const gone = serialize(
+      catchUp(hatchedPet(config, { createdAt: 0, lastTickAt: 0, lastEventAt: 0, name: 'Барсик' }), 10 * DAY, config),
+    )
+    const db = dbWith(gone)
+    const newbie = serialize(
+      hatchedPet(config, { createdAt: 11 * DAY, lastTickAt: 11 * DAY, lastEventAt: 11 * DAY, name: 'Мурзик' }),
+    )
+    const response = await postSync(db, await signedInitData(), newbie)
+    expect(response.status).toBe(200)
+    expect(db.departed).toHaveLength(1)
+    expect(db.departed[0]?.pet_created_at).toBe(0)
+    expect(db.departed[0]?.save_json).toBe(gone)
+    const user = db.users.find((u) => u.telegram_id === 7)
+    const saved = user?.save_json != null ? deserialize(user.save_json, TEST_APPEARANCE) : null
+    expect(saved?.name).toBe('Мурзик')
+  })
+
+  it('тот же питомец — таблица архива пуста', async () => {
+    const db = dbWith(saveAt(1_000))
+    await postSync(db, await signedInitData(), saveAt(2_000))
+    expect(db.departed).toHaveLength(0)
   })
 })

@@ -8,6 +8,14 @@ export interface FakeScoreRow {
   updated_at: number
 }
 
+/** Ряд архива ушедших питомцев (worker/migrations/0006_departed_pets.sql). */
+export interface FakeDepartedRow {
+  telegram_id: number
+  pet_created_at: number
+  save_json: string
+  archived_at: number
+}
+
 /**
  * Фейковая D1 в памяти: понимает ровно те запросы, что пишет worker/src/repo.ts.
  * Запросы опознаются по началу строки, параметры — по порядку bind.
@@ -18,6 +26,8 @@ export class FakeDb implements D1Database {
   sent = new Map<string, number>()
   /** таблица рекордов лидерборда */
   scores: FakeScoreRow[] = []
+  /** архив ушедших питомцев */
+  departed: FakeDepartedRow[] = []
 
   constructor(rows: Array<Partial<UserRow> & { telegram_id: number }> = []) {
     this.users = rows.map((row) => ({
@@ -93,7 +103,17 @@ export class FakeDb implements D1Database {
         return { results: [] }
       },
       run: async (): Promise<unknown> => {
-        if (query.startsWith('INSERT INTO scores')) {
+        if (query.startsWith('INSERT INTO departed_pets')) {
+          // апсерт: повторный архив одного питомца обновляет снимок
+          const [telegram_id, pet_created_at, save_json, archived_at] = vals as [number, number, string, number]
+          const row = this.departed.find((d) => d.telegram_id === telegram_id && d.pet_created_at === pet_created_at)
+          if (row) {
+            row.save_json = save_json
+            row.archived_at = archived_at
+          } else {
+            this.departed.push({ telegram_id, pet_created_at, save_json, archived_at })
+          }
+        } else if (query.startsWith('INSERT INTO scores')) {
           // апсерт по максимуму, как в SQL: MAX(best, excluded.best)
           const [telegram_id, game, best, updated_at] = vals as [number, string, number, number]
           const row = this.scores.find((s) => s.telegram_id === telegram_id && s.game === game)

@@ -1,6 +1,7 @@
 import { validateInitData } from './auth'
 import { runPushCron } from './pushes'
 import {
+  archiveDepartedPet,
   countInvited,
   ensureUser,
   fetchLeaderboard,
@@ -101,6 +102,16 @@ export default {
       const nowMs = Date.now()
       const row = await fetchUser(env.DB, auth.user.id)
       const decision = resolveSync(body.save, row?.save_json ?? null)
+      // питомца в базе сменил другой — снимок прежнего в архив departed_pets,
+      // пока старый сейв ещё не перезаписан апсертом ниже
+      if (decision.replacedPet !== null && row?.save_json != null) {
+        await archiveDepartedPet(env.DB, {
+          telegramId: auth.user.id,
+          petCreatedAt: decision.replacedPet.createdAt,
+          saveJson: row.save_json,
+          archivedAt: nowMs,
+        })
+      }
       // рефералка: подписанный Telegram start_param «ref_<id>» — кто пригласил.
       // Сам себя приглашать бессмысленно; заполнение — раз и навсегда (repo)
       const refMatch = /^ref_(\d+)$/.exec(auth.startParam ?? '')

@@ -111,6 +111,29 @@ export async function countInvited(db: D1Database, telegramId: number): Promise<
   return row?.n ?? 0
 }
 
+/* ---------- архив ушедших питомцев (departed_pets) ---------- */
+
+/**
+ * Последний известный сейв питомца перед тем, как он покинул живой сейв
+ * пользователя. Пишется один раз на питомца (ключ — createdAt); повторный
+ * архив той же пары обновляет снимок на самый свежий.
+ */
+export async function archiveDepartedPet(
+  db: D1Database,
+  pet: { telegramId: number; petCreatedAt: number; saveJson: string; archivedAt: number },
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO departed_pets (telegram_id, pet_created_at, save_json, archived_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(telegram_id, pet_created_at) DO UPDATE SET
+         save_json = excluded.save_json,
+         archived_at = excluded.archived_at`,
+    )
+    .bind(pet.telegramId, pet.petCreatedAt, pet.saveJson, pet.archivedAt)
+    .run()
+}
+
 /** Подписчики крона: пуши включены и бот не заблокирован. */
 export interface PushTargetRow {
   telegram_id: number
