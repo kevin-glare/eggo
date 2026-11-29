@@ -40,7 +40,7 @@ import {
   markLeaveWarnHintDone,
   markRequestHintDone,
 } from './hints'
-import { hapticSuccess, hapticWarning, initTelegram, petStore } from '../telegram'
+import { hapticSuccess, hapticWarning, hasTelegramSession, initTelegram, petStore } from '../telegram'
 import { track } from '../metrika'
 
 /** Как часто синхроним сейв с сервером (локально — при каждом изменении). */
@@ -90,6 +90,12 @@ export function usePet(config: GameConfig) {
   const syncInFlightRef = useRef(false)
   /** действие игрока сменило состояние — следующий сейв едет на сервер без троттлинга */
   const forceSyncRef = useRef(false)
+  /**
+   * Сверились с сервером (или сервера нет вовсе) — можно решать уход.
+   * Визит — понятие пользователя, а не девайса: пока сервер не подтвердил
+   * «по всем копиям питомца неделя тишины», локальная разлука не приговор.
+   */
+  const serverConsultedRef = useRef(false)
   /** стартовый синк закончился (любым исходом) — сторожу больше нечего делать */
   const startSyncSettledRef = useRef(false)
 
@@ -123,6 +129,9 @@ export function usePet(config: GameConfig) {
         // POST потерялся по пути — тянем состояние GET-ом: часть мобильных
         // сетей режет POST с телом, а pull без тела доезжает
         const response = posted ?? (await petStore.serverPull())
+        // сервер ответил (или канала нет вовсе — дев, заглушка): после слияния
+        // можно решать уход. Сеть упала — решение откладывается до следующего синка
+        serverConsultedRef.current = response !== null || !hasTelegramSession()
         let serverStamp = 0
         if (response !== null) {
           setInvited('invited' in response && typeof response.invited === 'number' ? response.invited : null)
@@ -145,6 +154,7 @@ export function usePet(config: GameConfig) {
         }
     } catch {
       // живём на локальном сейве (или новом яйце ниже)
+      serverConsultedRef.current = !hasTelegramSession()
     }
     startSyncSettledRef.current = true
     // питомца нет нигде — новая игра; чужой сейв досчитываем по времени отсутствия
@@ -164,7 +174,7 @@ export function usePet(config: GameConfig) {
       // пока синк висел, сторож мог дать яйцо — не отбираем его запоздалым
       // ответом: при следующем запуске слияние само разберётся, чей сейв главный
       if (local === null && petRef.current !== null) return
-      if (resolved !== local) setPet(catchUp(resolved, Date.now(), config))
+      if (resolved !== local) setPet(catchUp(resolved, Date.now(), config, { allowRunaway: serverConsultedRef.current }))
     }
   })()
   return () => {
@@ -206,7 +216,11 @@ useEffect(() => {
           p === null
             ? p
             : maybeSpawnEvent(
-                updateRequest(ensureDaily(catchUp(p, Date.now(), config), config, Date.now()), config, Date.now()),
+                updateRequest(
+                  ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current }), config, Date.now()),
+                  config,
+                  Date.now(),
+                ),
                 config,
                 Date.now(),
               ),
@@ -255,6 +269,8 @@ useEffect(() => {
         // так чужие сон и действия доезжают даже при неработающих POST-ах
         const pulled = response ?? (await petStore.serverPull())
         if (pulled === null) return
+        // сервер ответил — с этого момента уход можно решать и в тиках
+        serverConsultedRef.current = true
         setInvited('invited' in pulled && typeof pulled.invited === 'number' ? pulled.invited : null)
         setPet((current) => {
           if (current === null) return current

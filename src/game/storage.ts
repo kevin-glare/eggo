@@ -226,8 +226,17 @@ export interface PetStorage {
  * кусками по catchUpChunkMs — так корректно проходят смена стадии и пороги.
  * Автосервисы срабатывают по кусочкам реального времени: живой тикер,
  * оффлайн-возврат и воркер ведут себя одинаково.
+ * allowRunaway=false откладывает приговор об уходе: один девайс не знает,
+ * заходил ли игрок на других девайсах, — решение принимает только тот, кто
+ * сверился с сервером (или тот, у кого сервера нет вовсе). Уже ушедшего
+ * флаг не воскрешает.
  */
-export function catchUp(state: PetState, nowMs: number, config: GameConfig): PetState {
+export function catchUp(
+  state: PetState,
+  nowMs: number,
+  config: GameConfig,
+  options: { allowRunaway?: boolean } = {},
+): PetState {
   // ушедший питомец вне времени: никакой симуляции, только двигаем шкалу
   // для слияния девайсов и воркера
   if (state.ranAwayAt !== null) {
@@ -236,7 +245,11 @@ export function catchUp(state: PetState, nowMs: number, config: GameConfig): Pet
   // неделя без визита — питомец уходит в момент истечения срока. Считаем
   // по сырому интервалу до капа maxOfflineMs, чтобы клиент, второй девайс
   // и воркер получили один и тот же момент ухода
-  if (state.name !== null && nowMs - state.lastTickAt >= config.runaway.afterMs) {
+  if (
+    (options.allowRunaway ?? true) &&
+    state.name !== null &&
+    nowMs - state.lastTickAt >= config.runaway.afterMs
+  ) {
     const leftAt = state.lastTickAt + config.runaway.afterMs
     return { ...state, ranAwayAt: leftAt, lastTickAt: leftAt }
   }

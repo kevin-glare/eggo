@@ -429,6 +429,22 @@ describe('уход питомца — неделя без визита', () => {
     expect(early.ranAwayAt).toBe(late.ranAwayAt)
   })
 
+  it('allowRunaway=false: разлука не уходит — решение откладывается до сверки с сервером', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 })
+    const result = catchUp(pet, 10 * DAY, DEFAULT_CONFIG, { allowRunaway: false })
+    expect(result.ranAwayAt).toBeNull()
+    expect(result.lastTickAt).toBe(10 * DAY)
+    // питомец жив, но распад досчитан честно: выглядит замученным
+    expect(result.stats.fullness).toBeLessThan(pet.stats.fullness)
+  })
+
+  it('allowRunaway=false не воскрешает уже ушедшего', () => {
+    const gone = catchUp(hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 }), 10 * DAY, DEFAULT_CONFIG)
+    const result = catchUp(gone, 12 * DAY, DEFAULT_CONFIG, { allowRunaway: false })
+    expect(result.ranAwayAt).toBe(gone.ranAwayAt)
+    expect(result.lastTickAt).toBe(12 * DAY)
+  })
+
   it('в момент ухода статы заморожены: никакой симуляции распада', () => {
     const pet = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 })
     const departed = departedOf()
