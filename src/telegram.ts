@@ -96,6 +96,16 @@ export function hasTelegramSession(): boolean {
   return typeof data === 'string' && data !== ''
 }
 
+/**
+ * Доступен ли канал синка с сервером — ровно предикат serverSync/serverPull:
+ * tg() отдаёт null на platform 'unknown' (старые десктопы, сторонние сборки),
+ * так что initData у них есть, а транспорт — нет. «Приговор об уходе» и
+ * транспорт должны иметь одно мнение о том, что «сервера нет вовсе».
+ */
+export function canSyncToServer(): boolean {
+  return tg()?.initData != null
+}
+
 /** Вызвать один раз на старте. */
 export function initTelegram(): void {
   const app = tg()

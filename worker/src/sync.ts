@@ -49,7 +49,10 @@ export function resolveSync(clientRaw: string | null, serverRaw: string | null):
   }
   const merged = mergeStates(client, server, DEFAULT_CONFIG)
   // питомец в базе сменился другим (прощание → «Взять новое яйцо»): прежний
-  // уходит в архив, пока его сейв ещё не перезаписан
-  const replacedPet = server.name != null && merged.createdAt !== server.createdAt ? server : null
+  // уходит в архив, пока его сейв ещё не перезаписан. Сравниваем createdAt
+  // сторон, а не результата слияния: при двух ушедших mergeStates оставит
+  // min createdAt (личность старого) при имени новичка — а старый в сейве
+  // всё равно сменился, его снимок нужен
+  const replacedPet = server.name != null && client.createdAt !== server.createdAt ? server : null
   return { raw: serialize(merged), stage: merged.stage, minigameBest: merged.minigameBest, replacedPet }
 }

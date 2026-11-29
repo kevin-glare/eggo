@@ -40,7 +40,7 @@ import {
   markLeaveWarnHintDone,
   markRequestHintDone,
 } from './hints'
-import { hapticSuccess, hapticWarning, hasTelegramSession, initTelegram, petStore } from '../telegram'
+import { hapticSuccess, hapticWarning, canSyncToServer, initTelegram, petStore } from '../telegram'
 import { track } from '../metrika'
 
 /** Как часто синхроним сейв с сервером (локально — при каждом изменении). */
@@ -131,7 +131,7 @@ export function usePet(config: GameConfig) {
         const response = posted ?? (await petStore.serverPull())
         // сервер ответил (или канала нет вовсе — дев, заглушка): после слияния
         // можно решать уход. Сеть упала — решение откладывается до следующего синка
-        serverConsultedRef.current = response !== null || !hasTelegramSession()
+        serverConsultedRef.current = response !== null || !canSyncToServer()
         let serverStamp = 0
         if (response !== null) {
           setInvited('invited' in response && typeof response.invited === 'number' ? response.invited : null)
@@ -154,7 +154,7 @@ export function usePet(config: GameConfig) {
         }
     } catch {
       // живём на локальном сейве (или новом яйце ниже)
-      serverConsultedRef.current = !hasTelegramSession()
+      serverConsultedRef.current = !canSyncToServer()
     }
     startSyncSettledRef.current = true
     // питомца нет нигде — новая игра; чужой сейв досчитываем по времени отсутствия
@@ -202,7 +202,11 @@ useEffect(() => {
       p === null
         ? p
         : maybeSpawnEvent(
-            updateRequest(ensureDaily(catchUp(p, Date.now(), config), config, Date.now()), config, Date.now()),
+            updateRequest(
+              ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current }), config, Date.now()),
+              config,
+              Date.now(),
+            ),
             config,
             Date.now(),
           ),

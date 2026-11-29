@@ -123,6 +123,20 @@ describe('resolveSync — слияние сейвов по полям (стат�
     expect(merged?.name).toBe('Мурзик')
   })
 
+  it('оба ушедшие, питомцы разные → в архив уходит старый (не по createdAt слияния)', () => {
+    const oldGone = serialize(
+      catchUp(hatchedPet(config, { createdAt: 0, lastTickAt: 0, lastEventAt: 0, name: 'Барсик' }), 10 * DAY, config),
+    )
+    // новичок тоже ушедший: слияние оставит createdAt старого (min), но питомец
+    // в живом сейве сменился — архив должен сработать по createdAt сторон
+    const newGone = serialize(
+      catchUp(hatchedPet(config, { createdAt: 11 * DAY, lastTickAt: 11 * DAY, lastEventAt: 11 * DAY, name: 'Мурзик' }), 14 * DAY, config),
+    )
+    const decision = resolveSync(newGone, oldGone)
+    expect(decision.replacedPet?.createdAt).toBe(0)
+    expect(decision.replacedPet?.name).toBe('Барсик')
+  })
+
   it('тот же питомец — архива нет', () => {
     const raw = saveAt(1_000)
     expect(resolveSync(raw, raw).replacedPet).toBeNull()
