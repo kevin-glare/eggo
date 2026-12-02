@@ -22,7 +22,7 @@ import { addXp, friendshipLevel } from '../game/friendship'
 import { applyTraitHappiness, characterLevels, countTrait, traitHappinessBonus, TRAIT_IDS } from '../game/character'
 import { claimReward, dayKey, ensureDaily, recordQuest, type QuestId } from '../game/quests'
 import { convertStreakStars, friendshipDay, missYou, touchStreak } from '../game/streak'
-import { catchUp, deserialize, mergeRemoteSave, serialize } from '../game/storage'
+import { catchUp, deserialize, mergeRemoteSave, serialize, settleStartSync } from '../game/storage'
 import type { PetState, SceneEventKind } from '../game/types'
 import type { MinigameId, MinigameOutcome } from '../game/minigames/types'
 import { applyMinigameBonus, earnPartyStars, minigameBonus, recordMinigameScore } from '../game/minigames/reward'
@@ -174,7 +174,15 @@ export function usePet(config: GameConfig) {
       // пока синк висел, сторож мог дать яйцо — не отбираем его запоздалым
       // ответом: при следующем запуске слияние само разберётся, чей сейв главный
       if (local === null && petRef.current !== null) return
-      if (resolved !== local) setPet(catchUp(resolved, Date.now(), config, { allowRunaway: serverConsultedRef.current }))
+      // синк летел по сети, а игрок успел разбудить-покормить-помыть: снимок
+      // на входе устарел — сливаем с живым состоянием, а не подменяем его
+      if (resolved !== local) {
+        setPet((current) =>
+          current === null
+            ? current
+            : settleStartSync(current, resolved, config, Date.now(), { allowRunaway: serverConsultedRef.current }),
+        )
+      }
     }
   })()
   return () => {

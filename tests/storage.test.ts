@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG, DEV_CONFIG } from '../src/game/config'
 import { rollAppearance } from '../src/game/appearance'
 import { tick } from '../src/game/engine'
-import { catchUp, deserialize, mergeRemoteSave, mergeStates, serialize } from '../src/game/storage'
+import { catchUp, deserialize, mergeRemoteSave, mergeStates, serialize, settleStartSync } from '../src/game/storage'
 import type { PetCosmetics, PetState } from '../src/game/types'
 import { DAY, HOUR, TEST_APPEARANCE, hatchedPet, makePet } from './helpers'
 
@@ -566,5 +566,43 @@ describe('mergeRemoteSave с ушедшим питомцем', () => {
     const gone = departed()
     const staleEgg = makePet(DEFAULT_CONFIG, { createdAt: 0, lastTickAt: 0, lastEventAt: 0, name: null })
     expect(mergeRemoteSave(serialize(staleEgg), gone, TEST_APPEARANCE, DEFAULT_CONFIG)).toEqual(gone)
+  })
+})
+
+describe('settleStartSync — стартовый синк не перебивает живую игру', () => {
+  it('разбудить-покормить-помыть, сделанные пока синк летел, переживают его завершение', () => {
+    // снимок на входе: питомец спал, сытость и чистота на нуле заботы
+    const snapshot = hatchedPet(
+      DEFAULT_CONFIG,
+      { lastTickAt: HOUR, lastEventAt: HOUR, sleeping: true },
+      { fullness: 40, cleanliness: 35 },
+    )
+    // пока синк летел по сети: разбудили, покормили (→65), помыли (→65)
+    const live = hatchedPet(
+      DEFAULT_CONFIG,
+      { lastTickAt: 2 * HOUR, lastEventAt: 2 * HOUR, sleeping: false },
+      { fullness: 65, cleanliness: 65 },
+    )
+    const settled = settleStartSync(live, snapshot, DEFAULT_CONFIG, 2 * HOUR)
+    expect(settled.stats.fullness).toBe(65)
+    expect(settled.stats.cleanliness).toBe(65)
+    // пробуждение — тоже действие игрока: откат в сон недопустим
+    expect(settled.sleeping).toBe(false)
+    expect(settled.lastEventAt).toBe(2 * HOUR)
+  })
+
+  it('сервер свежее живых действий: чужой сон приезжает, статы не падают', () => {
+    // здесь кормили час назад; телефон позже уложил питомца спать
+    const live = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 2 * HOUR, lastEventAt: HOUR }, { fullness: 65 })
+    const remote = hatchedPet(
+      DEFAULT_CONFIG,
+      { lastTickAt: 3 * HOUR, lastEventAt: 3 * HOUR, sleeping: true, stars: 5 },
+      { fullness: 50 },
+    )
+    const settled = settleStartSync(live, remote, DEFAULT_CONFIG, 3 * HOUR)
+    expect(settled.sleeping).toBe(true)
+    expect(settled.stars).toBe(5)
+    // сытость живой стороны, досчитанная распадом, не затёрта лежалой
+    expect(settled.stats.fullness).toBe(catchUp(live, 3 * HOUR, DEFAULT_CONFIG).stats.fullness)
   })
 })

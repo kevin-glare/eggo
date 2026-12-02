@@ -405,3 +405,20 @@ export function mergeRemoteSave(
   if (remote.name === null) return remote.lastTickAt <= local.lastTickAt ? local : remote
   return mergeStates(local, remote, config)
 }
+
+/**
+ * Итог стартового синка — снимок, снятый на входе, устарел: пока синк летел
+ * по сети (до десятков секунд), игрок мог успеть разбудить, накормить и
+ * помыть питомца. Живая игра главнее снимка: сливаем по полям, как
+ * мультидевайс (действия игрока несут свежий штамп события), и досчитываем
+ * до текущего момента.
+ */
+export function settleStartSync(
+  live: PetState,
+  resolved: PetState,
+  config: GameConfig,
+  nowMs: number,
+  options: { allowRunaway?: boolean } = {},
+): PetState {
+  return catchUp(mergeStates(live, resolved, config), nowMs, config, options)
+}
