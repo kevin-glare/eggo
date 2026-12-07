@@ -86,6 +86,27 @@ export function drawWinter(
   const t = tMs / 1000
   // ночью декор подсвечивается холодным светом, чтобы не тонул в тёмном небе
   const night = sky.star
+  // снежное покрывало на лугу: луг в сцене — от 0.73 высоты до низа.
+  // Днём чистый белый с холодной тенью внизу, ночью слегка синеет.
+  const snowTop = `rgb(${243 + 5 * night}, ${246 + 4 * night}, ${250 + 3 * night})`
+  const snowBot = `rgb(${214 + 14 * night}, ${222 + 12 * night}, ${234 + 10 * night})`
+  const meadowGrad = ctx.createLinearGradient(0, h * 0.72, 0, h)
+  meadowGrad.addColorStop(0, snowTop)
+  meadowGrad.addColorStop(0.25, snowTop)
+  meadowGrad.addColorStop(1, snowBot)
+  ctx.fillStyle = meadowGrad
+  ctx.fillRect(0, h * 0.73, w, h * 0.27)
+  // мягкая волнистая кромка снега у моря, чтобы не было голой линии
+  ctx.beginPath()
+  ctx.moveTo(0, h * 0.73)
+  for (let x = 0; x <= w; x += w / 8) {
+    ctx.quadraticCurveTo(x + w / 16, h * 0.715 + Math.sin(x / w * Math.PI * 3 + 1) * h * 0.006, x + w / 8, h * 0.73)
+  }
+  ctx.lineTo(w, h * 0.73 + h * 0.02)
+  ctx.lineTo(0, h * 0.73 + h * 0.02)
+  ctx.closePath()
+  ctx.fillStyle = snowTop
+  ctx.fill()
   // сугробы за декором, снег — поверх всего
   for (const d of DRIFTS) drawDrift(ctx, d.x * w, d.y * h, d.r, night)
   drawSnowman(ctx, SNOWMAN.x * w, SNOWMAN.y * h, SNOWMAN.s)
