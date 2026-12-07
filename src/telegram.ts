@@ -234,44 +234,135 @@ async function legacyCloudLoadRaw(): Promise<string | null> {
   return raw
 }
 
+/** Ответ сервера: слитый сейв (null — в базе пусто). */
+export interface SyncReply {
+  save: string | null
+}
+
+/** Ответ POST: сверху счётчик пришедших друзей — по нему выдаются звёзды дружбы; null — сервер не сказал. */
+export interface PostReply extends SyncReply {
+  invited: number | null
+}
+
+/** Последний провал транспорта: 'network' (не доехал или завис) либо 'http-401', 'http-429'… */
+let lastFailure: string | null = null
+
+/** Чем кончилась последняя неудачная попытка; null — неудач не было с прошлого успеха. */
+export function lastSyncFailure(): string | null {
+  return lastFailure
+}
+
 /**
- * Одна попытка POST /sync: шлём свой сейв, получаем главный (у кого
- * lastTickAt новее) и счётчик приглашённых (для звёзд дружбы).
- * null — сети нет или мы не в Telegram.
+ * Запрос с жёстким дедлайном: попытка обязана завершиться, даже если вебвью
+ * не отзывается на abort. Повисший fetch иначе навсегда оставляет синк
+ * «в полёте» — устройство молча живёт на локальном сейве, пока его не
+ * перезагрузят. Таймер — отдельная ветка гонки, фетч его не блокирует.
  */
-async function syncAttempt(
-  clientRaw: string | null,
-  keepalive: boolean,
-): Promise<{ save: string | null; invited: number | null } | null> {
-  const initData = tg()?.initData
-  if (!initData) return null
-  // AbortController руками, а не AbortSignal.timeout: старые WebView его не умеют
+async function within<T>(ms: number, request: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS)
+  let timer = 0
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve(null)
+    }, ms)
+  })
+  // обёртка в промис: синхронный бросок транспорта тоже проигрывает гонку, а не рвёт её
+  const work = Promise.resolve().then(() => request(controller.signal))
   try {
-    const response = await fetch(`${API_URL}/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // tzOffset — таймзона устройства в минутах к востоку от UTC:
-      // по ней сервер знает местный час и не будит ночными пушами
-      body: JSON.stringify({ initData, save: clientRaw, tzOffset: -new Date().getTimezoneOffset() }),
-      keepalive,
-      signal: controller.signal,
-    })
-    if (!response.ok) {
-      noteAuthResult(false, response.status)
-      return null
-    }
-    noteAuthResult(true, response.status)
-    const data = JSON.parse(await response.text()) as { save?: unknown; invited?: unknown }
-    const saveRaw = typeof data.save === 'string' ? data.save : null
-    const invited = typeof data.invited === 'number' && data.invited >= 0 ? data.invited : null
-    return { save: saveRaw, invited }
+    return await Promise.race([work, deadline])
   } catch {
     return null
   } finally {
     clearTimeout(timer)
   }
+}
+
+function parseSave(text: string): { save: string | null; invited: unknown } | null {
+  try {
+    const data = JSON.parse(text) as { save?: unknown; invited?: unknown }
+    return { save: typeof data.save === 'string' ? data.save : null, invited: data.invited }
+  } catch {
+    return null
+  }
+}
+
+function parseReply(text: string): SyncReply {
+  return parseSave(text) ?? { save: null }
+}
+
+function parsePostReply(text: string): PostReply {
+  const parsed = parseSave(text)
+  const invited = parsed?.invited
+  return {
+    save: parsed?.save ?? null,
+    invited: typeof invited === 'number' && invited >= 0 ? invited : null,
+  }
+}
+
+/**
+ * Один запрос к /sync и разбор ответа. null — не в Telegram, не доехал,
+ * завис либо сервер ответил не-2xx (причина — в lastSyncFailure).
+ */
+async function requestSync<T extends SyncReply>(
+  path: string,
+  init: RequestInit,
+  parse: (text: string) => T,
+): Promise<T | null> {
+  if (!tg()?.initData) return null
+  const response = await within(SYNC_TIMEOUT_MS, (signal) => fetch(`${API_URL}${path}`, { ...init, signal }))
+  if (response === null) {
+    lastFailure = 'network'
+    return null
+  }
+  if (!response.ok) {
+    lastFailure = `http-${response.status}`
+    noteAuthResult(false, response.status)
+    return null
+  }
+  noteAuthResult(true, response.status)
+  const text = await within(SYNC_TIMEOUT_MS, () => response.text())
+  if (text === null) {
+    lastFailure = 'network'
+    return null
+  }
+  lastFailure = null
+  return parse(text)
+}
+
+/**
+ * Одна попытка POST /sync: шлём свой сейв, получаем слитый и счётчик
+ * приглашённых. Частотой попыток распоряжается планировщик (syncEngine).
+ */
+export function postSyncOnce(clientRaw: string | null, keepalive = false): Promise<PostReply | null> {
+  return requestSync(
+    '/sync',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // tzOffset — таймзона устройства в минутах к востоку от UTC:
+      // по ней сервер знает местный час и не будит ночными пушами
+      body: JSON.stringify({ initData: tg()?.initData, save: clientRaw, tzOffset: -new Date().getTimezoneOffset() }),
+      keepalive,
+    },
+    parsePostReply,
+  )
+}
+
+/** Счётчик опросов: метка времени одна на миллисекунду, а попытки идут и чаще. */
+let pullSeq = 0
+
+/**
+ * Одна попытка GET — опрос чужих изменений: читает слитый сейв из базы,
+ * ничего не пишет. Без Content-Type — нет preflight-OPTIONS. no-store и
+ * уникальный адрес: initData в сессии не меняется, и любой кэш по пути
+ * (браузерный, проки оператора) годами отдавал бы устаревший ответ.
+ */
+export function pullSyncOnce(): Promise<SyncReply | null> {
+  const initData = tg()?.initData
+  if (!initData) return Promise.resolve(null)
+  const nonce = `${Date.now().toString(36)}-${++pullSeq}`
+  return requestSync(`/sync?initData=${encodeURIComponent(initData)}&_=${nonce}`, { cache: 'no-store' }, parseReply)
 }
 
 /**
@@ -285,21 +376,18 @@ function retryDelayMs(attempt: number): number {
 }
 
 /**
- * Синк с сервером с ретраями: мобильные сети нередко теряют POST с телом,
+ * Стартовый синк с ретраями: мобильные сети нередко теряют POST с телом,
  * повторные попытки через растущую паузу часто доезжают. Успех со 2+ попытки
  * и полный провал считаем в Метрике — видно, скольким сетям не везёт.
  * keepalive (финальное сохранение при уходе со страницы) не повторяется —
- * страница умирает.
+ * страница умирает. Дальше частоту попыток ведёт планировщик (syncEngine).
  */
-async function serverSyncRaw(
-  clientRaw: string | null,
-  keepalive = false,
-): Promise<{ save: string | null; invited: number | null } | null> {
+async function serverSyncRaw(clientRaw: string | null, keepalive = false): Promise<PostReply | null> {
   if (!tg()?.initData) return null
   const attempts = keepalive ? 1 : 1 + SYNC_RETRIES
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs(attempt)))
-    const result = await syncAttempt(clientRaw, keepalive)
+    const result = await postSyncOnce(clientRaw, keepalive)
     if (result !== null) {
       if (attempt > 0) track('sync-recovered')
       return result
@@ -307,34 +395,6 @@ async function serverSyncRaw(
   }
   track('sync-fail')
   return null
-}
-
-/**
- * Запасной pull: часть мобильных сетей стабильно теряет POST с телом,
- * а простой GET доезжает. Читаем слитый сейв из базы, ничего не шлём;
- * отсутствие Content-Type в запросе избавляет от preflight-OPTIONS.
- */
-async function serverPullRaw(): Promise<{ save: string | null } | null> {
-  const initData = tg()?.initData
-  if (!initData) return null
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS)
-  try {
-    const response = await fetch(`${API_URL}/sync?initData=${encodeURIComponent(initData)}`, {
-      signal: controller.signal,
-    })
-    if (!response.ok) {
-      noteAuthResult(false, response.status)
-      return null
-    }
-    noteAuthResult(true, response.status)
-    const data = JSON.parse(await response.text()) as { save?: unknown }
-    return { save: typeof data.save === 'string' ? data.save : null }
-  } catch {
-    return null
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /**
@@ -423,7 +483,7 @@ export const petStore = {
   cloudBackupSave,
   cloudBackupLoad,
   serverSync: serverSyncRaw,
-  serverPull: serverPullRaw,
+  serverPull: pullSyncOnce,
 } as const
 
 /** Состояние пушей: 'on' | 'off'; null — не в Telegram или сеть подвела. */
