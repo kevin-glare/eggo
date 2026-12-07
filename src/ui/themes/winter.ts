@@ -53,8 +53,28 @@ const DRIFTS = [
   { x: 0.46, y: 0.925, r: 14 },
 ]
 
-const TREE = { x: 0.71, y: 0.87, h: 64 }
-const SNOWMAN = { x: 0.29, y: 0.875, s: 1 }
+const TREE = { x: 0.8, y: 0.92, h: 118 }
+const SNOWMAN = { x: 0.26, y: 0.875, s: 1 }
+
+/** Фейерверки: каждая вспышка живёт на своём цикле — цикл 4 секунды,
+    первые 0.8 с заряд летит вверх, затем 1.6 с шар расцветает и гаснет.
+    Позиции и цвета детерминированы, расписание разнесено фазами. */
+const FIREWORKS = [
+  { x0: 0.32, y0: 0.18, ph: 0, hue: '#ffd66a' },
+  { x0: 0.52, y0: 0.12, ph: 2.1, hue: '#9ad8ff' },
+  { x0: 0.66, y0: 0.22, ph: 4.3, hue: '#ff8a7a' },
+  { x0: 0.42, y0: 0.26, ph: 6.4, hue: '#c9f76f' },
+]
+const FW_CYCLE = 4
+const FW_RISE = 0.8
+const FW_BLOOM = 1.6
+
+/** Подарки под ёлкой: коробка с лентой. x — доля высоты ёлки влево/вправо. */
+const GIFTS = [
+  { dx: -0.3, s: 0.5, box: '#d64545', ribbon: '#ffe9a8' },
+  { dx: 0.28, s: 0.4, box: '#4f7fd6', ribbon: '#ffe9a8' },
+  { dx: -0.1, s: 0.3, box: '#e8b84a', ribbon: '#d64545' },
+]
 
 export function drawWinter(
   ctx: CanvasRenderingContext2D,
@@ -70,15 +90,117 @@ export function drawWinter(
   for (const d of DRIFTS) drawDrift(ctx, d.x * w, d.y * h, d.r, night)
   drawSnowman(ctx, SNOWMAN.x * w, SNOWMAN.y * h, SNOWMAN.s)
   drawTree(ctx, TREE.x * w, TREE.y * h, TREE.h, tMs)
+  // фейерверки — только в темноте: днём невидимы, в сумерках постепенно проявляются
+  const fwAlpha = Math.max(0, (night - 0.25) / 0.75)
+  if (fwAlpha > 0) {
+    for (const fw of FIREWORKS) drawFirework(ctx, fw.x0 * w, fw.y0 * h, t, fw.ph, fw.hue, fwAlpha)
+  }
   ctx.fillStyle = `rgba(255, 255, 255, ${0.75 + 0.2 * night})`
+  ctx.strokeStyle = `rgba(235, 245, 255, ${0.8 + 0.15 * night})`
+  ctx.lineWidth = 1
+  ctx.lineCap = 'round'
   for (const f of FLAKES) {
     const x = (f.x0 + Math.sin(t * 0.5 + f.ph) * f.amp) * w
     const y = (((t * f.fall + f.ph) % 1) * 1.1 - 0.05) * h
     const r = 1.3 * f.s + Math.sin(t * 2 + f.ph) * 0.2
-    ctx.beginPath()
-    ctx.arc(x, y, Math.max(r, 0.8), 0, Math.PI * 2)
-    ctx.fill()
+    if (f.s >= 1) drawCrystalFlake(ctx, x, y, r * 2.2, t * 0.6 + f.ph)
+    else {
+      ctx.beginPath()
+      ctx.arc(x, y, Math.max(r, 0.8), 0, Math.PI * 2)
+      ctx.fill()
+    }
   }
+}
+
+/** Фейерверк: заряд взлетает, шар из лучей расцветает и тает. */
+function drawFirework(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  t: number,
+  ph: number,
+  hue: string,
+  intensity: number,
+): void {
+  const local = (t + ph) % FW_CYCLE
+  ctx.save()
+  ctx.globalAlpha = intensity
+  ctx.save()
+  if (local < FW_RISE) {
+    // заряд летит вверх, оставляя короткий след
+    const p = local / FW_RISE
+    const cy = y + 0.12 * (1 - p)
+    ctx.strokeStyle = hexWithAlpha(hue, 0.5 * (1 - p * 0.6))
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(x, cy - 10 * (1 - p))
+    ctx.lineTo(x, cy)
+    ctx.stroke()
+    ctx.fillStyle = hexWithAlpha('#fff6d8', 0.7 + 0.3 * Math.sin(t * 30))
+    ctx.beginPath()
+    ctx.arc(x, cy, 1.4, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (local < FW_RISE + FW_BLOOM) {
+    // шар: лучи разлетаются и тают, между ними искры
+    const p = (local - FW_RISE) / FW_BLOOM
+    const alpha = (1 - p) * 0.85
+    const r = 6 + p * 26
+    const rays = 12
+    for (let i = 0; i < rays; i++) {
+      const a = (i * Math.PI) / (rays / 2)
+      const rr = r * (i % 2 === 0 ? 1 : 0.72)
+      const sx = x + Math.cos(a) * rr * 0.35
+      const sy = y + Math.sin(a) * rr * 0.35
+      const ex = x + Math.cos(a) * rr
+      const ey = y + Math.sin(a) * rr
+      ctx.strokeStyle = hexWithAlpha(hue, alpha)
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.moveTo(sx, sy)
+      ctx.lineTo(ex, ey)
+      ctx.stroke()
+      ctx.fillStyle = hexWithAlpha(hue, alpha * 0.9)
+      ctx.beginPath()
+      ctx.arc(ex, ey, 1.3 * (1 - p * 0.5), 0, Math.PI * 2)
+      ctx.fill()
+    }
+    // мягкое свечение в центре шара
+    const halo = ctx.createRadialGradient(x, y, 0, x, y, r)
+    halo.addColorStop(0, hexWithAlpha(hue, alpha * 0.18))
+    halo.addColorStop(1, hexWithAlpha(hue, 0))
+    ctx.fillStyle = halo
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+  ctx.restore()
+}
+
+/** Крупная снежинка-кристалл: шесть лучей с крючочками, медленно вращается. */
+function drawCrystalFlake(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+): void {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3
+    const ex = Math.cos(a) * r
+    const ey = Math.sin(a) * r
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(ex, ey)
+    // крючочки ближе к концу луча
+    const bx = ex * 0.65
+    const by = ey * 0.65
+    ctx.moveTo(bx + Math.cos(a + 1) * r * 0.3, by + Math.sin(a + 1) * r * 0.3)
+    ctx.lineTo(bx, by)
+    ctx.lineTo(bx + Math.cos(a - 1) * r * 0.3, by + Math.sin(a - 1) * r * 0.3)
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /** Сугроб: белая «шапка» с лёгким холодным контуром, читается и на траве, и ночью. */
@@ -158,6 +280,8 @@ function drawTree(
   }
   ctx.closePath()
   ctx.fill()
+  // подарки под ёлкой
+  for (const gift of GIFTS) drawGift(ctx, gift.dx * h, -h * 0.02, gift.s * h, gift.box, gift.ribbon)
   // гирлянда: огоньки мерцают вразнобой, тёплые и красные
   const lights = [
     { lx: -h * 0.22, ly: -h * 0.14, hue: '#ffd66a', ph: 0 },
@@ -178,6 +302,37 @@ function drawTree(
     ctx.arc(light.lx, light.ly, h * 0.022, 0, Math.PI * 2)
     ctx.fill()
   }
+  ctx.restore()
+}
+
+/** Подарочная коробка с лентой и бантиком. */
+function drawGift(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  s: number,
+  box: string,
+  ribbon: string,
+): void {
+  ctx.save()
+  ctx.translate(x, y)
+  // тень на траве
+  ctx.fillStyle = 'rgba(10, 20, 10, 0.14)'
+  ctx.beginPath()
+  ctx.ellipse(0, 1, s * 0.42, s * 0.08, 0, 0, Math.PI * 2)
+  ctx.fill()
+  // коробка
+  ctx.fillStyle = box
+  ctx.fillRect(-s * 0.35, -s * 0.36, s * 0.7, s * 0.36)
+  // вертикальная и горизонтальная лента
+  ctx.fillStyle = ribbon
+  ctx.fillRect(-s * 0.06, -s * 0.36, s * 0.12, s * 0.36)
+  ctx.fillRect(-s * 0.35, -s * 0.22, s * 0.7, s * 0.08)
+  // бантик
+  ctx.beginPath()
+  ctx.ellipse(-s * 0.1, -s * 0.4, s * 0.1, s * 0.06, -0.4, 0, Math.PI * 2)
+  ctx.ellipse(s * 0.1, -s * 0.4, s * 0.1, s * 0.06, 0.4, 0, Math.PI * 2)
+  ctx.fill()
   ctx.restore()
 }
 
