@@ -86,6 +86,31 @@ export function drawWinter(
   const t = tMs / 1000
   // ночью декор подсвечивается холодным светом, чтобы не тонул в тёмном небе
   const night = sky.star
+  // море замёрзло: ледяная корка от 0.6 до 0.75 высоты (полоса моря в сцене).
+  // Днём бледно-голубой лёд, ночью темнеет; сверху светлее — у горизонта.
+  const iceTop = `rgb(${205 - 60 * night}, ${226 - 55 * night}, ${240 - 50 * night})`
+  const iceBot = `rgb(${165 - 45 * night}, ${195 - 45 * night}, ${218 - 42 * night})`
+  const iceGrad = ctx.createLinearGradient(0, h * 0.6, 0, h * 0.75)
+  iceGrad.addColorStop(0, iceTop)
+  iceGrad.addColorStop(1, iceBot)
+  ctx.fillStyle = iceGrad
+  ctx.fillRect(0, h * 0.6, w, h * 0.15)
+  // трещинки и блики на льду: детерминированные горизонтальные штрихи
+  ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 - 0.15 * night})`
+  ctx.lineWidth = 1
+  const CRACKS = [
+    { x0: 0.24, y0: 0.63, len: 0.13, dy: 0.006 },
+    { x0: 0.45, y0: 0.67, len: 0.18, dy: -0.004 },
+    { x0: 0.68, y0: 0.635, len: 0.1, dy: 0.005 },
+    { x0: 0.3, y0: 0.71, len: 0.15, dy: 0.003 },
+    { x0: 0.58, y0: 0.725, len: 0.12, dy: -0.005 },
+  ]
+  ctx.beginPath()
+  for (const cr of CRACKS) {
+    ctx.moveTo(cr.x0 * w, cr.y0 * h)
+    ctx.lineTo((cr.x0 + cr.len) * w, (cr.y0 + cr.dy) * h)
+  }
+  ctx.stroke()
   // снежное покрывало на лугу: луг в сцене — от 0.73 высоты до низа.
   // Днём чистый белый с холодной тенью внизу, ночью слегка синеет.
   const snowTop = `rgb(${243 + 5 * night}, ${246 + 4 * night}, ${250 + 3 * night})`
