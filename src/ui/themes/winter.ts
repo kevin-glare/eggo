@@ -54,7 +54,7 @@ const DRIFTS = [
 ]
 
 const TREE = { x: 0.8, y: 0.92, h: 118 }
-const SNOWMAN = { x: 0.24, y: 0.9, s: 1.65 }
+const SNOWMAN = { x: 0.21, y: 0.9, s: 1.65 }
 
 /** Фейерверки: каждая вспышка живёт на своём цикле — цикл 4 секунды,
     первые 0.8 с заряд летит вверх, затем 1.6 с шар расцветает и гаснет.
@@ -404,11 +404,14 @@ function drawSnowman(
   ctx.beginPath()
   ctx.arc(0, -25, 7.5, 0, Math.PI * 2)
   ctx.fill()
-  // лёгкая холодная тень по низу шаров
-  ctx.strokeStyle = 'rgba(170, 195, 225, 0.55)'
-  ctx.lineWidth = 1
+  // лёгкая холодная тень по низу шаров — отделяет от снежного фона
+  ctx.strokeStyle = 'rgba(140, 170, 205, 0.8)'
+  ctx.lineWidth = 1.4
   ctx.beginPath()
-  ctx.arc(0, -9, 10.5, Math.PI * 0.15, Math.PI * 0.85)
+  ctx.arc(0, -9, 10.3, Math.PI * 0.15, Math.PI * 0.85)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(0, -25, 7.3, Math.PI * 0.2, Math.PI * 0.8)
   ctx.stroke()
   // шарф
   ctx.fillStyle = '#d64545'
