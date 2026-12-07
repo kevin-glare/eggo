@@ -8,6 +8,9 @@ export const en: Strings = {
   loading: 'Loading your pet…',
   ageLabel: 'Age:',
   streakConverted: '⭐ Your accumulated streak days became stars!',
+  syncOffline: '📶 Server unreachable — progress is saved on this device',
+  syncOnline: '✅ Server connection restored',
+  syncReloaded: '🔄 App restarted to refresh the server connection',
   stage: {
     egg: '🥚 Egg',
     baby: '🐣 Baby',

@@ -70,6 +70,58 @@ const SYNC_RETRIES = 3
 /** Пауза перед ретраем растёт с номером попытки: душащая сеть отпускает не сразу. */
 const SYNC_RETRY_DELAYS_MS = [1_500, 3_000, 6_000] as const
 
+/**
+ * Протухший initData: воркер отбраковывает подпись старше суток (401), а
+ * Telegram-вебвью может неделями жить в фоне без перезагрузки — синк молча
+ * умирает, устройство уходит в невидимый локальный режим. Считаем подряд
+ * идущие 401 и перезагружаем страницу: при загрузке Telegram выдаёт свежий
+ * initData. Guard'ы против цикла: не чаще раза в четверть часа и не больше
+ * двух раз за сессию вебвью; не помогло — живём локально с тостом «нет связи».
+ */
+const AUTH_RELOAD_AFTER_STREAK = 8 // одна мёртвая цепочка синка ≈ пять 401
+const AUTH_RELOAD_COOLDOWN_MS = 15 * 60_000
+const AUTH_RELOAD_STATE_KEY = 'eggo.authReload.v1'
+const AUTH_RELOAD_NOTE_KEY = 'eggo.authReloadNote.v1'
+
+let authFailStreak = 0
+
+/** Любой внятный ответ сервера сбрасывает серию; 401 копит и, дождавшись порога, перезагружает. */
+function noteAuthResult(ok: boolean, status: number): void {
+  if (ok) {
+    authFailStreak = 0
+    return
+  }
+  if (status !== 401) return
+  authFailStreak += 1
+  if (authFailStreak >= AUTH_RELOAD_AFTER_STREAK) reloadForFreshAuth()
+}
+
+function reloadForFreshAuth(): void {
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_RELOAD_STATE_KEY)
+    const state = raw !== null ? (JSON.parse(raw) as { count: number; at: number }) : { count: 0, at: 0 }
+    const now = Date.now()
+    if (state.count >= 2 || now - state.at < AUTH_RELOAD_COOLDOWN_MS) return
+    window.sessionStorage.setItem(AUTH_RELOAD_STATE_KEY, JSON.stringify({ count: state.count + 1, at: now }))
+    window.sessionStorage.setItem(AUTH_RELOAD_NOTE_KEY, '1')
+    track('sync-auth-reload')
+    window.location.reload()
+  } catch {
+    // sessionStorage недоступен — живём как жили, без перезагрузки
+  }
+}
+
+/** Перезагрузка ради свежего initData была: игроку положено объяснение. */
+export function consumeAuthReloadNote(): boolean {
+  try {
+    if (window.sessionStorage.getItem(AUTH_RELOAD_NOTE_KEY) !== '1') return false
+    window.sessionStorage.removeItem(AUTH_RELOAD_NOTE_KEY)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Сколько ждём старое облако Telegram: замолчавший колбэк не должен вешать загрузку. */
 const CLOUD_STORAGE_TIMEOUT_MS = 5_000
 
@@ -206,7 +258,11 @@ async function syncAttempt(
       keepalive,
       signal: controller.signal,
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      noteAuthResult(false, response.status)
+      return null
+    }
+    noteAuthResult(true, response.status)
     const data = JSON.parse(await response.text()) as { save?: unknown; invited?: unknown }
     const saveRaw = typeof data.save === 'string' ? data.save : null
     const invited = typeof data.invited === 'number' && data.invited >= 0 ? data.invited : null
@@ -267,7 +323,11 @@ async function serverPullRaw(): Promise<{ save: string | null } | null> {
     const response = await fetch(`${API_URL}/sync?initData=${encodeURIComponent(initData)}`, {
       signal: controller.signal,
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      noteAuthResult(false, response.status)
+      return null
+    }
+    noteAuthResult(true, response.status)
     const data = JSON.parse(await response.text()) as { save?: unknown }
     return { save: typeof data.save === 'string' ? data.save : null }
   } catch {

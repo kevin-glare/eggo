@@ -40,7 +40,7 @@ import {
   markLeaveWarnHintDone,
   markRequestHintDone,
 } from './hints'
-import { hapticSuccess, hapticWarning, canSyncToServer, initTelegram, petStore } from '../telegram'
+import { hapticSuccess, hapticWarning, canSyncToServer, consumeAuthReloadNote, initTelegram, petStore } from '../telegram'
 import { track } from '../metrika'
 
 /** Как часто синхроним сейв с сервером (локально — при каждом изменении). */
@@ -54,6 +54,12 @@ const ALLOW_RUNAWAY = !import.meta.env.DEV
 
 /** После полного провала POST-ов следующий синк — раньше обычного интервала. */
 const SYNC_FAIL_RETRY_MS = 5_000
+
+/** Мёртвых циклов синка подряд (ни POST-цепочка, ни GET), прежде чем предупредить игрока. */
+const SYNC_DEAD_CYCLES_BEFORE_WARN = 3
+
+/** Как часто повторять предупреждение «нет связи», пока связи нет. */
+const SYNC_WARN_INTERVAL_MS = 5 * 60_000
 
 /** Как часто зеркалим аварийную копию сейва в облако Telegram вне действий. */
 const BACKUP_INTERVAL_MS = 10_000
@@ -94,6 +100,12 @@ export function usePet(config: GameConfig) {
   const lastBackupRef = useRef(0)
   /** пока идёт цепочка синка (до 4 попыток с паузами), новые не запускаем */
   const syncInFlightRef = useRef(false)
+  /** мёртвых циклов синка подряд: ни POST-цепочка, ни GET не дошли */
+  const deadCyclesRef = useRef(0)
+  /** о «нет связи» уже предупредили — при восстановлении тоже скажем */
+  const syncWarnedRef = useRef(false)
+  /** когда в последний раз показывали предупреждение */
+  const lastSyncWarnAtRef = useRef(0)
   /** действие игрока сменило состояние — следующий сейв едет на сервер без троттлинга */
   const forceSyncRef = useRef(false)
   /**
@@ -111,6 +123,8 @@ export function usePet(config: GameConfig) {
   // новый девайс сначала узнаёт, есть ли питомец в базе, а не плодит яйцо
   useEffect(() => {
     initTelegram()
+    // авторелоад ради свежего initData уже случился — объясняем игроку перезапуск
+    if (consumeAuthReloadNote()) setNotice(str.syncReloaded)
     let cancelled = false
     void (async () => {
       const local = petRef.current
@@ -286,7 +300,32 @@ useEffect(() => {
         // POST не доехал (сеть его режет) — тянем состояние из базы GET-ом:
         // так чужие сон и действия доезжают даже при неработающих POST-ах
         const pulled = response ?? (await petStore.serverPull())
-        if (pulled === null) return
+        if (pulled === null) {
+          // мёртвый цикл: ни POST-цепочка, ни GET не дошли. Молчать нельзя —
+          // устройство может часами играть локально (сети, душащие трафик до
+          // Cloudflare, протухший initData), а игрок должен знать, что чужие
+          // устройства и пуши сейчас отрезаны. Вне Telegram канала нет по
+          // определению — там тишина не новость
+          if (!canSyncToServer()) return
+          deadCyclesRef.current += 1
+          const nowMs = Date.now()
+          if (
+            deadCyclesRef.current >= SYNC_DEAD_CYCLES_BEFORE_WARN &&
+            nowMs - lastSyncWarnAtRef.current >= SYNC_WARN_INTERVAL_MS
+          ) {
+            lastSyncWarnAtRef.current = nowMs
+            syncWarnedRef.current = true
+            setNotice(str.syncOffline)
+            track('sync-offline-notice')
+          }
+          return
+        }
+        // связь жива: серия мёртвых циклов кончилась; предупреждали — сообщаем
+        deadCyclesRef.current = 0
+        if (syncWarnedRef.current) {
+          syncWarnedRef.current = false
+          setNotice(str.syncOnline)
+        }
         // сервер ответил — с этого момента уход можно решать и в тиках
         serverConsultedRef.current = true
         setInvited('invited' in pulled && typeof pulled.invited === 'number' ? pulled.invited : null)
