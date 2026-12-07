@@ -3,7 +3,10 @@ import { getActiveHoliday, isHolidayActive, type HolidayWindows } from '../src/g
 import { DEFAULT_CONFIG } from '../src/game/config'
 
 const halloween = { enabled: true, from: [10, 24] as const, to: [11, 2] as const }
-const windows: HolidayWindows = { halloween }
+const windows: HolidayWindows = {
+  halloween,
+  winter: { enabled: true, from: [12, 1] as const, to: [1, 12] as const },
+}
 
 describe('isHolidayActive — границы окна включительно', () => {
   it('до окна праздника нет', () => {
@@ -51,5 +54,11 @@ describe('getActiveHoliday — активная тема на дату', () => {
 
   it('окно Хэллоуина в DEFAULT_CONFIG накрывает 31 октября — страховка «сегодня праздник»', () => {
     expect(getActiveHoliday(DEFAULT_CONFIG.holidays, new Date(2026, 9, 31, 18))).toBe('halloween')
+  })
+
+  it('окно зимы в DEFAULT_CONFIG накрывает Новый год — 31 декабря и 7 января активны, 13 января нет', () => {
+    expect(getActiveHoliday(DEFAULT_CONFIG.holidays, new Date(2026, 11, 31, 12))).toBe('winter')
+    expect(getActiveHoliday(DEFAULT_CONFIG.holidays, new Date(2027, 0, 7, 12))).toBe('winter')
+    expect(getActiveHoliday(DEFAULT_CONFIG.holidays, new Date(2027, 0, 13, 12))).toBe(null)
   })
 })

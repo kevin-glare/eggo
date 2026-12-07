@@ -417,9 +417,10 @@ export const DEFAULT_CONFIG: GameConfig = {
     stunMs: 1_200,
     overfedMs: 10 * MINUTE,
   },
-  // Хэллоуин: с 24 октября по 2 ноября
+  // Хэллоуин: с 24 октября по 2 ноября. Зима: с 1 декабря по 12 января (через Новый год)
   holidays: {
     halloween: { enabled: true, from: [10, 24], to: [11, 2] },
+    winter: { enabled: true, from: [12, 1], to: [1, 12] },
   },
   notifications: {
     criticalCooldownMs: 6 * HOUR,

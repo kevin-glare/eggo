@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG } from '../game/config'
 import { getActiveHoliday, type HolidayId } from '../game/holidays'
 import type { DayPalette } from './dayCycle'
 import { drawHalloween } from './themes/halloween'
+import { drawWinter } from './themes/winter'
 
 /** Тема рисует только декор поверх базовой сцены — палитру суток не трогает. */
 export interface HolidayTheme {
@@ -16,6 +17,7 @@ export interface HolidayTheme {
 
 const THEMES: Record<HolidayId, HolidayTheme> = {
   halloween: { id: 'halloween', draw: drawHalloween },
+  winter: { id: 'winter', draw: drawWinter },
 }
 
 /** Отладка и откат без правки кода: VITE_HOLIDAY_THEME=halloween|off. */

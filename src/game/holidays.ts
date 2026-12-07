@@ -4,7 +4,7 @@
  * Состояние игры не трогает: только оформление.
  */
 
-export type HolidayId = 'halloween'
+export type HolidayId = 'halloween' | 'winter'
 
 /** [месяц 1–12, день], обе границы включительно. */
 export type MonthDay = readonly [number, number]
