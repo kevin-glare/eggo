@@ -10,6 +10,10 @@
  *  - в покое опрос редкий, а свой сейв уходит ещё реже: POST пишет в базу,
  *    и дневной лимит записей у бесплатного тарифа один на всех игроков.
  *
+ * Резервный канал — облако Telegram: оно ходит через сам Telegram, мимо
+ * Cloudflare, поэтому устройства обмениваются событиями, даже когда наш
+ * сервер для одного из них недоступен.
+ *
  * Модуль без React и без сети: транспорт, часы и запись состояния
  * внедряются — потому всё проверяется юнит-тестами. Хук лишь вызывает
  * update/flush/refresh/poll.
@@ -42,6 +46,9 @@ export const RETRY_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 /** Сколько связи нет непрерывно, прежде чем предупредить игрока, и как часто повторять. */
 export const OFFLINE_AFTER_MS = 20_000
 export const WARN_INTERVAL_MS = 5 * 60_000
+/** Резервный канал: как часто читаем облако Telegram и как часто пишем в него в покое (событие — сразу). */
+export const CLOUD_POLL_INTERVAL_MS = 8_000
+export const CLOUD_SAVE_INTERVAL_MS = 15_000
 /** Страховка: транспорт обязан завершаться сам, но планировщик не может зависнуть вместе с ним. */
 export const OP_DEADLINE_MS = 15_000
 /** Сколько раз за один вызов обмен может пойти по кругу (просьбы, пришедшие в полёте). */
@@ -55,6 +62,9 @@ export interface SyncTransport {
   pull(): Promise<SyncReply | null>
   /** причина последнего провала ('network', 'http-401'…); null — транспорт не знает */
   lastError?(): string | null
+  /** резервный канал: аварийная копия сейва в облаке Telegram; null — облака нет или оно молчит */
+  cloudLoad(): Promise<string | null>
+  cloudSave(raw: string): Promise<void>
 }
 
 export type SyncEvent =
@@ -94,7 +104,7 @@ export interface SyncEngine {
   refresh(): void
   /** регулярный тик: планировщик сам решает, что пора */
   poll(): void
-  /** конец текущего обмена — для тестов */
+  /** дождаться конца всех обменов в полёте (сеть и облако) — для тестов */
   idle(): Promise<void>
 }
 
@@ -135,6 +145,15 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   let warned = false
   let inFlight: Promise<void> | null = null
   let queued = false
+  /** все обмены в полёте — с сетью и с облаком; idle ждёт, пока не опустеет */
+  const pending = new Set<Promise<void>>()
+  /** резервный канал: что видели в облаке, когда читали и писали, есть ли незаписанное */
+  let cloudBusy = false
+  let cloudSeen: string | null = null
+  let cloudPollAt = NEVER
+  let cloudSaveAt = NEVER
+  let cloudDirty = false
+  let forceCloud = false
 
   function applyRemote(saveRaw: string | null): void {
     if (saveRaw === null) return
@@ -153,7 +172,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   }
 
   /** Транспорт обязан завершаться сам; это вторая страховка — планировщик не виснет вместе с ним. */
-  function settled<T extends SyncReply>(promise: Promise<T | null>): Promise<T | null> {
+  function settled<T>(promise: Promise<T>): Promise<T | null> {
     return new Promise((resolve) => {
       const timer = setTimeout(() => resolve(null), OP_DEADLINE_MS)
       promise.then(
@@ -197,6 +216,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     // с новым яйцом перезапишет настоящего питомца из базы, — и не спрашиваем:
     // яйцо принимает стартовый синк, а не опрос
     if (raw !== null && !rawNamed) return
+    // резервный канал идёт своим ходом, параллельно сети: живёт в Telegram,
+    // поэтому работает и там, где наш сервер недоступен
+    if (raw !== null) void cloudExchange()
     // событие считается неотправленным по сейву, который уйдёт: живое
     // состояние в этот момент может быть уже новее
     const canPost = raw !== null
@@ -244,6 +266,47 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     noteFailure()
   }
 
+  /** Один обмен с облаком: сначала читаем, затем — нужно ли — пишем свою копию. */
+  async function cloudLoop(): Promise<void> {
+    const now = deps.now()
+    const pollDue = forceCloud || now - cloudPollAt >= CLOUD_POLL_INTERVAL_MS
+    const saveDue = rawNamed && raw !== null && (cloudDirty || now - cloudSaveAt >= CLOUD_SAVE_INTERVAL_MS)
+    if (!pollDue && !saveDue) return
+    // сначала чтение: чужое событие должно успеть слиться, прежде чем мы
+    // перезапишем копию своим снимком, — иначе другие устройства его не увидят
+    let foreign = false
+    if (pollDue) {
+      cloudPollAt = now
+      forceCloud = false
+      const cloudRaw = await settled(transport.cloudLoad())
+      if (cloudRaw !== null && cloudRaw !== cloudSeen) {
+        cloudSeen = cloudRaw
+        foreign = true
+        applyRemote(cloudRaw)
+      }
+    }
+    // приехало чужое: сейчас в raw ещё дослияние — снимок уйдёт следующим проходом
+    if (!saveDue || foreign || raw === null) return
+    cloudSaveAt = now
+    cloudDirty = false
+    await transport.cloudSave(raw)
+  }
+
+  function cloudExchange(): Promise<void> {
+    if (cloudBusy) return Promise.resolve()
+    cloudBusy = true
+    const task = cloudLoop()
+      .catch(() => {
+        // облако — страховочный канал: его сбой ничего не ломает, вернёмся следующим проходом
+      })
+      .finally(() => {
+        cloudBusy = false
+        pending.delete(task)
+      })
+    pending.add(task)
+    return task
+  }
+
   async function loop(): Promise<void> {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       queued = false
@@ -264,6 +327,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     }
     const cycle = loop().finally(() => {
       inFlight = null
+      pending.delete(cycle)
       // просьба пришла в щель между концом цикла и освобождением
       if (queued) {
         queued = false
@@ -271,6 +335,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       }
     })
     inFlight = cycle
+    pending.add(cycle)
     return cycle
   }
 
@@ -286,14 +351,17 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       rawSeq += 1
       if (seenEventAt === state.lastEventAt) return
       seenEventAt = state.lastEventAt
-      // новое событие игрока — своя попытка, без ожидания паузы прошлых неудач
+      // новое событие игрока — своя попытка, без ожидания паузы прошлых неудач;
+      // и в облако оно тоже уходит сразу
       postFailures = 0
       nextPostAt = 0
+      cloudDirty = true
       void run()
     },
 
     flush() {
       dirtySeq = Math.max(dirtySeq, rawSeq)
+      cloudDirty = true
       void run()
     },
 
@@ -303,6 +371,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       // приходят пачкой, и каждый всё равно заставляет спросить сразу
       if (now >= burstUntil) burstUntil = now + BURST_WINDOW_MS
       forcePull = true
+      forceCloud = true
       void run()
     },
 
@@ -311,8 +380,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       if (inFlight === null) void run()
     },
 
-    idle() {
-      return inFlight ?? Promise.resolve()
+    async idle() {
+      while (pending.size > 0) await Promise.all([...pending])
     },
   }
 }

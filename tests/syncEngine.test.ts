@@ -5,6 +5,7 @@ import type { PetState } from '../src/game/types'
 import {
   BURST_INTERVAL_MS,
   BURST_WINDOW_MS,
+  CLOUD_POLL_INTERVAL_MS,
   OFFLINE_AFTER_MS,
   OP_DEADLINE_MS,
   PULL_INTERVAL_MS,
@@ -25,6 +26,8 @@ interface Harness {
   current: PetState | null
   post: ReturnType<typeof vi.fn<(raw: string) => Promise<PostReply | null>>>
   pull: ReturnType<typeof vi.fn<() => Promise<SyncReply | null>>>
+  cloudLoad: ReturnType<typeof vi.fn<() => Promise<string | null>>>
+  cloudSave: ReturnType<typeof vi.fn<(raw: string) => Promise<void>>>
   events: SyncEvent[]
   /** как в хуке: состояние стало текущим (рендер), затем ушло планировщику (эффект) */
   set(state: PetState | null): void
@@ -41,6 +44,8 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
     current: initial,
     post: vi.fn<(raw: string) => Promise<PostReply | null>>(),
     pull: vi.fn<() => Promise<SyncReply | null>>(),
+    cloudLoad: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
+    cloudSave: vi.fn<(raw: string) => Promise<void>>().mockResolvedValue(undefined),
     events: [],
     set: (state) => {
       h.current = state
@@ -56,7 +61,7 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
   }
   h.engine = createSyncEngine({
     config: DEFAULT_CONFIG,
-    transport: { post: h.post, pull: h.pull },
+    transport: { post: h.post, pull: h.pull, cloudLoad: h.cloudLoad, cloudSave: h.cloudSave },
     now: () => now,
     setState: (update) => {
       h.current = update(h.current)
@@ -234,6 +239,7 @@ describe('syncEngine — свои события доходят до серве�
     await h.tick()
     expect(h.post).not.toHaveBeenCalled()
     expect(h.pull).not.toHaveBeenCalled()
+    expect(h.cloudSave).not.toHaveBeenCalled()
   })
 
   it('пока стартовый синк не закончился, планировщик стоит: старт принадлежит ему', async () => {
@@ -254,6 +260,63 @@ describe('syncEngine — свои события доходят до серве�
     await h.engine.idle()
     expect(h.events).toContainEqual({ type: 'invited', count: 2 })
     expect(h.events).toContainEqual({ type: 'contact' })
+  })
+})
+
+describe('syncEngine — резервный канал: облако Telegram', () => {
+  it('сервер молчит, облако работает: чужое событие приезжает по облаку', async () => {
+    const local = pet()
+    const other = { ...local, sleeping: true, lastEventAt: T0 + 1_000 }
+    const h = harness(local)
+    h.post.mockResolvedValue(null)
+    h.pull.mockResolvedValue(null)
+    h.cloudLoad.mockResolvedValue(serialize(other))
+
+    h.set(local)
+    await h.engine.idle()
+
+    expect(h.current?.sleeping).toBe(true)
+  })
+
+  it('своё событие сразу уходит в облако: его заберут другие устройства, даже когда сервер молчит', async () => {
+    const local = pet()
+    const h = await opened(pet())
+    h.cloudSave.mockClear()
+
+    h.elapse(1_000)
+    h.set({ ...local, stars: 5, lastEventAt: T0 + 1_000 })
+    await h.engine.idle()
+
+    expect(h.cloudSave).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(h.cloudSave.mock.calls[0]![0]) as { pet: PetState }).toMatchObject({ pet: { stars: 5 } })
+  })
+
+  it('устаревшая запись в облаке не откатывает состояние', async () => {
+    const local = { ...pet(), stars: 7 }
+    const h = await opened(local)
+    const older = { ...pet(), stars: 0, lastEventAt: T0 - HOUR }
+    h.cloudLoad.mockResolvedValue(serialize(older))
+
+    h.engine.refresh()
+    await h.engine.idle()
+
+    expect(h.current?.stars).toBe(7)
+    expect(h.current?.lastEventAt).toBe(T0)
+  })
+
+  it('в покое облако читается редко, а пишется только по событию', async () => {
+    const h = await opened(pet())
+    h.cloudLoad.mockClear()
+    h.cloudSave.mockClear()
+
+    h.elapse(CLOUD_POLL_INTERVAL_MS / 2)
+    await h.tick()
+    expect(h.cloudLoad).not.toHaveBeenCalled()
+
+    h.elapse(CLOUD_POLL_INTERVAL_MS / 2)
+    await h.tick()
+    expect(h.cloudLoad).toHaveBeenCalledTimes(1)
+    expect(h.cloudSave).not.toHaveBeenCalled()
   })
 })
 

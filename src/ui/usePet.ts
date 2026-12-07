@@ -53,9 +53,6 @@ const SYNC_TICK_MS = 1_000
  */
 const ALLOW_RUNAWAY = !import.meta.env.DEV
 
-/** Как часто зеркалим аварийную копию сейва в облако Telegram вне действий. */
-const BACKUP_INTERVAL_MS = 10_000
-
 /**
  * Страховка от вечной загрузки: у некоторых вебвью фетч может зависнуть
  * навсегда и не отозваться на abort. Худший честный путь стартового синка —
@@ -87,8 +84,6 @@ export function usePet(config: GameConfig) {
   const petRef = useRef(pet)
   petRef.current = pet
   const prevStageRef = useRef<PetState['stage'] | null>(pet?.stage ?? null)
-  /** когда в последний раз зеркалили аварийную копию в облако Telegram */
-  const lastBackupRef = useRef(0)
   /** действие игрока сменило состояние — сейв уедет на сервер сразу */
   const forceSyncRef = useRef(false)
   /**
@@ -122,7 +117,15 @@ export function usePet(config: GameConfig) {
   /** планировщик синка: когда нести свой сейв, когда спрашивать чужие изменения */
   const [sync] = useState(() =>
     createSyncEngine({
-      transport: { post: postSyncOnce, pull: pullSyncOnce, lastError: lastSyncFailure },
+      transport: {
+        post: postSyncOnce,
+        pull: pullSyncOnce,
+        lastError: lastSyncFailure,
+        // резервный канал: облако Telegram живёт мимо Cloudflare — аварийная
+        // копия при вычищенном localStorage и обмен, когда сервер недоступен
+        cloudLoad: petStore.cloudBackupLoad,
+        cloudSave: petStore.cloudBackupSave,
+      },
       config,
       now: () => Date.now(),
       setState: setPet,
@@ -295,17 +298,11 @@ useEffect(() => {
     const forced = forceSyncRef.current
     forceSyncRef.current = false
     sync.update(pet)
-    // событие планировщик отправляет сам; изменение без штампа (достижение,
-    // покупка, награда дня) помечаем явно — оно тоже уходит сейчас. Повтора
-    // не будет: изменение, которое уже летит в POST, планировщик не шлёт заново
+    // событие планировщик отправляет сам — на сервер и в облако Telegram;
+    // изменение без штампа (достижение, покупка, награда дня) помечаем явно:
+    // оно тоже уходит сейчас. Повтора не будет: изменение, которое уже летит
+    // в POST, планировщик не шлёт заново
     if (forced) sync.flush()
-    // аварийная копия в облако Telegram: действие игрока зеркалим сразу,
-    // между действиями — не чаще BACKUP_INTERVAL_MS. Вычищенный localStorage
-    // и потерянный при закрытии POST не должны убивать прогресс вдвоём
-    if (forced || Date.now() - lastBackupRef.current >= BACKUP_INTERVAL_MS) {
-      lastBackupRef.current = Date.now()
-      void petStore.cloudBackupSave(raw)
-    }
   }, [pet, config, sync])
 
   // регулярный тик планировщика: он сам знает, что пора — залп после возврата,
