@@ -34,7 +34,7 @@ interface Harness {
   tick(): Promise<void>
 }
 
-function harness(initial: PetState | null, serverAvailable = true): Harness {
+function harness(initial: PetState | null, serverAvailable = true, ready = true): Harness {
   let now = T0
   const h: Harness = {
     engine: null as unknown as SyncEngine,
@@ -62,6 +62,7 @@ function harness(initial: PetState | null, serverAvailable = true): Harness {
       h.current = update(h.current)
     },
     serverAvailable: () => serverAvailable,
+    ready: () => ready,
     allowRunaway: () => true,
     onEvent: (event) => {
       h.events.push(event)
@@ -223,7 +224,7 @@ describe('syncEngine — свои события доходят до серве�
     expect(h.post).toHaveBeenCalledTimes(1)
   })
 
-  it('безымянное яйцо — ещё не питомец: на сервер не уезжает', async () => {
+  it('безымянное яйцо — ещё не питомец: ни на сервер не уезжает, ни опрос не делает', async () => {
     const egg = makePet(DEFAULT_CONFIG, { name: null, lastTickAt: T0, lastEventAt: T0 })
     const h = harness(egg)
     h.pull.mockResolvedValue({ save: null })
@@ -232,6 +233,17 @@ describe('syncEngine — свои события доходят до серве�
     h.elapse(POST_INTERVAL_MS * 2)
     await h.tick()
     expect(h.post).not.toHaveBeenCalled()
+    expect(h.pull).not.toHaveBeenCalled()
+  })
+
+  it('пока стартовый синк не закончился, планировщик стоит: старт принадлежит ему', async () => {
+    const local = pet()
+    const h = harness(local, true, false)
+    echoServer(h, local)
+    h.set(local)
+    await h.tick()
+    expect(h.post).not.toHaveBeenCalled()
+    expect(h.pull).not.toHaveBeenCalled()
   })
 
   it('счётчик приглашённых и факт связи с сервером уходят наружу', async () => {

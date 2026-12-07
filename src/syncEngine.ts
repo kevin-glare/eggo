@@ -75,6 +75,11 @@ export interface SyncDeps {
   setState(update: (current: PetState | null) => PetState | null): void
   /** канал до сервера есть вовсе? Вне Telegram его нет — и это не «потеря связи» */
   serverAvailable(): boolean
+  /**
+   * стартовый синк закончился: до этого устройством владеет он — он же
+   * встречает игрока приветствием, и перебивать его нельзя
+   */
+  ready(): boolean
   /** можно ли решать уход питомца по этому слиянию (сервер свершился с устройством) */
   allowRunaway(): boolean
   onEvent(event: SyncEvent): void
@@ -187,10 +192,14 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   /** Один обмен с сервером: при необходимости POST, за ним — GET. */
   async function exchange(): Promise<void> {
     const now = deps.now()
+    if (!deps.ready()) return
     // безымянное яйцо — ещё не питомец: на сервер не льём, иначе второй девайс
-    // с новым яйцом перезапишет настоящего питомца из базы. Решение — по сейву,
-    // который уйдёт: живое состояние в этот момент может быть уже новее
-    const canPost = rawNamed && raw !== null
+    // с новым яйцом перезапишет настоящего питомца из базы, — и не спрашиваем:
+    // яйцо принимает стартовый синк, а не опрос
+    if (raw !== null && !rawNamed) return
+    // событие считается неотправленным по сейву, который уйдёт: живое
+    // состояние в этот момент может быть уже новее
+    const canPost = raw !== null
     const eventUnsent = rawEventAt !== null && rawEventAt !== ackedEventAt
     const postDue =
       canPost && now >= nextPostAt && (dirtySeq > 0 || eventUnsent || now - lastPostOkAt >= POST_INTERVAL_MS)
@@ -207,7 +216,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       const reply = await settled(transport.post(posted))
       if (reply !== null) {
         // ответ POST — тот же слитый сейв, что дал бы GET: отдельный опрос не нужен
-        ackedEventAt = postedEventAt
+        ackedEventAt = postedEventAt ?? ackedEventAt
         if (dirtySeq <= postedSeq) dirtySeq = 0
         postFailures = 0
         lastPostOkAt = deps.now()

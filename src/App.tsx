@@ -71,6 +71,7 @@ export default function App() {
     useVitaminItem,
     activate,
     reset,
+    syncNow,
   } = usePet(config)
   // служебные кнопки шапки: состояние тумблера пушей живёт на сервере
   const {
@@ -406,7 +407,10 @@ export default function App() {
           best={pet.minigameBest}
           dayGameId={dayGame(dayKey(Date.now()))}
           onPick={launchGame}
-          onClose={() => setPickerOpen(false)}
+          onClose={() => {
+            setPickerOpen(false)
+            syncNow()
+          }}
         />
       )}
 
@@ -425,6 +429,8 @@ export default function App() {
           onClose={() => {
             setMinigameId(null)
             setMinigameResult(null)
+            // партия могла идти минуты: за оверлеем другое устройство могло что-то сделать
+            syncNow()
           }}
         />
       )}
@@ -434,7 +440,10 @@ export default function App() {
         <MenuScreen
           open={menuOpen}
           openView={menuView}
-          onClose={() => setMenuOpen(false)}
+          onClose={() => {
+            setMenuOpen(false)
+            syncNow()
+          }}
           pet={pet}
           onRename={renamePet}
           nameMaxLength={config.nameMaxLength}

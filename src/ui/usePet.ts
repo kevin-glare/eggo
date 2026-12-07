@@ -40,26 +40,18 @@ import {
   markLeaveWarnHintDone,
   markRequestHintDone,
 } from './hints'
-import { hapticSuccess, hapticWarning, canSyncToServer, consumeAuthReloadNote, initTelegram, petStore } from '../telegram'
+import { hapticSuccess, hapticWarning, canSyncToServer, consumeAuthReloadNote, initTelegram, lastSyncFailure, petStore, postSyncOnce, pullSyncOnce } from '../telegram'
+import { createSyncEngine, type SyncEvent } from '../syncEngine'
 import { track } from '../metrika'
 
-/** Как часто синхроним сейв с сервером (локально — при каждом изменении). */
-const SERVER_SYNC_INTERVAL_MS = 10_000
+/** Как часто планировщик синка сверяется с часами: сам решает, что пора. */
+const SYNC_TICK_MS = 1_000
 
 /**
  * В dev-режиме (время ×60, длинные паузы во время отладки) питомец не уходит:
  * правило недели — механика для игроков, а не для дев-сессий.
  */
 const ALLOW_RUNAWAY = !import.meta.env.DEV
-
-/** После полного провала POST-ов следующий синк — раньше обычного интервала. */
-const SYNC_FAIL_RETRY_MS = 5_000
-
-/** Мёртвых циклов синка подряд (ни POST-цепочка, ни GET), прежде чем предупредить игрока. */
-const SYNC_DEAD_CYCLES_BEFORE_WARN = 3
-
-/** Как часто повторять предупреждение «нет связи», пока связи нет. */
-const SYNC_WARN_INTERVAL_MS = 5 * 60_000
 
 /** Как часто зеркалим аварийную копию сейва в облако Telegram вне действий. */
 const BACKUP_INTERVAL_MS = 10_000
@@ -95,18 +87,9 @@ export function usePet(config: GameConfig) {
   const petRef = useRef(pet)
   petRef.current = pet
   const prevStageRef = useRef<PetState['stage'] | null>(pet?.stage ?? null)
-  const lastSyncRef = useRef(0)
   /** когда в последний раз зеркалили аварийную копию в облако Telegram */
   const lastBackupRef = useRef(0)
-  /** пока идёт цепочка синка (до 4 попыток с паузами), новые не запускаем */
-  const syncInFlightRef = useRef(false)
-  /** мёртвых циклов синка подряд: ни POST-цепочка, ни GET не дошли */
-  const deadCyclesRef = useRef(0)
-  /** о «нет связи» уже предупредили — при восстановлении тоже скажем */
-  const syncWarnedRef = useRef(false)
-  /** когда в последний раз показывали предупреждение */
-  const lastSyncWarnAtRef = useRef(0)
-  /** действие игрока сменило состояние — следующий сейв едет на сервер без троттлинга */
+  /** действие игрока сменило состояние — сейв уедет на сервер сразу */
   const forceSyncRef = useRef(false)
   /**
    * Сверились с сервером (или сервера нет вовсе) — можно решать уход.
@@ -116,6 +99,39 @@ export function usePet(config: GameConfig) {
   const serverConsultedRef = useRef(false)
   /** стартовый синк закончился (любым исходом) — сторожу больше нечего делать */
   const startSyncSettledRef = useRef(false)
+  /** события планировщика — тосты и счётчик друзей; тексты зависят от языка, поэтому через ref */
+  const onSyncEventRef = useRef<(event: SyncEvent) => void>(() => {})
+  onSyncEventRef.current = (event) => {
+    switch (event.type) {
+      case 'contact':
+        // сервер ответил — с этого момента уход можно решать и в тиках
+        serverConsultedRef.current = true
+        break
+      case 'invited':
+        setInvited(event.count)
+        break
+      case 'offline':
+        setNotice(str.syncOffline)
+        track('sync-offline-notice')
+        break
+      case 'online':
+        setNotice(str.syncOnline)
+        break
+    }
+  }
+  /** планировщик синка: когда нести свой сейв, когда спрашивать чужие изменения */
+  const [sync] = useState(() =>
+    createSyncEngine({
+      transport: { post: postSyncOnce, pull: pullSyncOnce, lastError: lastSyncFailure },
+      config,
+      now: () => Date.now(),
+      setState: setPet,
+      serverAvailable: canSyncToServer,
+      ready: () => startSyncSettledRef.current,
+      allowRunaway: () => serverConsultedRef.current && ALLOW_RUNAWAY,
+      onEvent: (event) => onSyncEventRef.current(event),
+    }),
+  )
 
   // старт: Telegram-инициализация, разовая миграция старого облака Telegram
   // и сервер-синк. Слияние честное — по полям, через mergeRemoteSave.
@@ -262,84 +278,61 @@ useEffect(() => {
     return () => window.clearInterval(id)
   }, [config])
 
-  // сохранение: локально сразу, на сервер — не чаще раза в SERVER_SYNC_INTERVAL_MS.
-  // Безымянное яйцо — ещё не питомец: на сервер не льём, иначе второй девайс
-  // с новым яйцом перезапишет настоящего питомца из базы
+  // сохранение: локально сразу, а дальше сейвом распоряжается планировщик —
+  // событие игрока уходит на сервер немедленно, опрос и heartbeat по своему
+  // ритму. Безымянное яйцо — ещё не питомец: на сервер не льём, иначе второй
+  // девайс с новым яйцом перезапишет настоящего питомца из базы
   useEffect(() => {
     if (pet === null) return
     const raw = serialize(pet)
     petStore.saveLocal(raw)
     // безымянное яйцо — ещё не питомец: ни на сервер, ни в облако, иначе яйцо
     // от сторожа или нового девайса перезапишет аварийную копию настоящего питомца
-    if (pet.name === null) return
+    if (pet.name === null) {
+      sync.update(pet)
+      return
+    }
+    const forced = forceSyncRef.current
+    forceSyncRef.current = false
+    sync.update(pet)
+    // событие планировщик отправляет сам; изменение без штампа (достижение,
+    // покупка, награда дня) помечаем явно — оно тоже уходит сейчас. Повтора
+    // не будет: изменение, которое уже летит в POST, планировщик не шлёт заново
+    if (forced) sync.flush()
     // аварийная копия в облако Telegram: действие игрока зеркалим сразу,
     // между действиями — не чаще BACKUP_INTERVAL_MS. Вычищенный localStorage
     // и потерянный при закрытии POST не должны убивать прогресс вдвоём
-    const backupNow = forceSyncRef.current || Date.now() - lastBackupRef.current >= BACKUP_INTERVAL_MS
-    if (backupNow) {
+    if (forced || Date.now() - lastBackupRef.current >= BACKUP_INTERVAL_MS) {
       lastBackupRef.current = Date.now()
       void petStore.cloudBackupSave(raw)
     }
-    const now = Date.now()
-    // крон решает пуши по сейву из базы: сон, не доехавший до неё за троттлинг,
-    // превращается в «уложи спать» для уже спящего питомца
-    const forced = forceSyncRef.current
-    if (!forced && now - lastSyncRef.current < SERVER_SYNC_INTERVAL_MS) return
-    // цепочка синка ещё в полёте — новую не запускаем; forced при этом не съедаем
-    if (syncInFlightRef.current) return
-    forceSyncRef.current = false
-    lastSyncRef.current = now
-    syncInFlightRef.current = true
-    void petStore
-      .serverSync(raw)
-      .then(async (response) => {
-        // провал POST-ов не съедает слот: пересинк через 5с, а не через 10с
-        if (response === null) lastSyncRef.current = Date.now() - SERVER_SYNC_INTERVAL_MS + SYNC_FAIL_RETRY_MS
-        // с каждым синком забираем чужие изменения: сервер вернул слитый сейв.
-        // Свой свежее (событие случилось, пока запрос летел) — слияние оставит его.
-        // POST не доехал (сеть его режет) — тянем состояние из базы GET-ом:
-        // так чужие сон и действия доезжают даже при неработающих POST-ах
-        const pulled = response ?? (await petStore.serverPull())
-        if (pulled === null) {
-          // мёртвый цикл: ни POST-цепочка, ни GET не дошли. Молчать нельзя —
-          // устройство может часами играть локально (сети, душащие трафик до
-          // Cloudflare, протухший initData), а игрок должен знать, что чужие
-          // устройства и пуши сейчас отрезаны. Вне Telegram канала нет по
-          // определению — там тишина не новость
-          if (!canSyncToServer()) return
-          deadCyclesRef.current += 1
-          const nowMs = Date.now()
-          if (
-            deadCyclesRef.current >= SYNC_DEAD_CYCLES_BEFORE_WARN &&
-            nowMs - lastSyncWarnAtRef.current >= SYNC_WARN_INTERVAL_MS
-          ) {
-            lastSyncWarnAtRef.current = nowMs
-            syncWarnedRef.current = true
-            setNotice(str.syncOffline)
-            track('sync-offline-notice')
-          }
-          return
-        }
-        // связь жива: серия мёртвых циклов кончилась; предупреждали — сообщаем
-        deadCyclesRef.current = 0
-        if (syncWarnedRef.current) {
-          syncWarnedRef.current = false
-          setNotice(str.syncOnline)
-        }
-        // сервер ответил — с этого момента уход можно решать и в тиках
-        serverConsultedRef.current = true
-        setInvited('invited' in pulled && typeof pulled.invited === 'number' ? pulled.invited : null)
-        setPet((current) => {
-          if (current === null) return current
-          const merged = mergeRemoteSave(pulled.save, current, current.appearance, config)
-          if (merged === current || merged === null) return current
-          return catchUp(merged, Date.now(), config, { allowRunaway: ALLOW_RUNAWAY })
-        })
-      })
-      .finally(() => {
-        syncInFlightRef.current = false
-      })
-  }, [pet, config])
+  }, [pet, config, sync])
+
+  // регулярный тик планировщика: он сам знает, что пора — залп после возврата,
+  // опрос чужих изменений, heartbeat своего сейва
+  useEffect(() => {
+    const id = window.setInterval(() => sync.poll(), SYNC_TICK_MS)
+    return () => window.clearInterval(id)
+  }, [sync])
+
+  // возврат в приложение — из фона, игры или меню: свежесть нужна сразу,
+  // пока игрок не успел ничего сделать на устаревшем состоянии. Уход в фон —
+  // наоборот, оставляем серверу свежий снимок: страница вот-вот замрёт
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) sync.flush()
+      else sync.refresh()
+    }
+    const refresh = () => sync.refresh()
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pageshow', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [sync])
 
   // при уходе со страницы — аварийная копия в облако Telegram (IPC переживёт
   // смерть страницы, в отличие от fetch через душащую сеть) и POST на сервер
@@ -748,7 +741,6 @@ useEffect(() => {
   const reset = useCallback(() => {
     // новая игра — новая случайная внешность
     setPet(createPet(Date.now(), config, rollAppearance(Math.random)))
-    lastSyncRef.current = 0
     setNotice(str.newGame)
   }, [config])
 
@@ -789,5 +781,7 @@ useEffect(() => {
     useVitaminItem,
     activate,
     reset,
+    /** вернуть свежесть немедленно — экраны зовут, закрываясь (игра, меню) */
+    syncNow: sync.refresh,
   }
 }
