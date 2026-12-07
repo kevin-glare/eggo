@@ -46,6 +46,12 @@ import { track } from '../metrika'
 /** Как часто синхроним сейв с сервером (локально — при каждом изменении). */
 const SERVER_SYNC_INTERVAL_MS = 10_000
 
+/**
+ * В dev-режиме (время ×60, длинные паузы во время отладки) питомец не уходит:
+ * правило недели — механика для игроков, а не для дев-сессий.
+ */
+const ALLOW_RUNAWAY = !import.meta.env.DEV
+
 /** После полного провала POST-ов следующий синк — раньше обычного интервала. */
 const SYNC_FAIL_RETRY_MS = 5_000
 
@@ -180,7 +186,7 @@ export function usePet(config: GameConfig) {
         setPet((current) =>
           current === null
             ? current
-            : settleStartSync(current, resolved, config, Date.now(), { allowRunaway: serverConsultedRef.current }),
+            : settleStartSync(current, resolved, config, Date.now(), { allowRunaway: serverConsultedRef.current && ALLOW_RUNAWAY }),
         )
       }
     }
@@ -211,7 +217,7 @@ useEffect(() => {
         ? p
         : maybeSpawnEvent(
             updateRequest(
-              ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current }), config, Date.now()),
+              ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current && ALLOW_RUNAWAY }), config, Date.now()),
               config,
               Date.now(),
             ),
@@ -229,7 +235,7 @@ useEffect(() => {
             ? p
             : maybeSpawnEvent(
                 updateRequest(
-                  ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current }), config, Date.now()),
+                  ensureDaily(catchUp(p, Date.now(), config, { allowRunaway: serverConsultedRef.current && ALLOW_RUNAWAY }), config, Date.now()),
                   config,
                   Date.now(),
                 ),
@@ -288,7 +294,7 @@ useEffect(() => {
           if (current === null) return current
           const merged = mergeRemoteSave(pulled.save, current, current.appearance, config)
           if (merged === current || merged === null) return current
-          return catchUp(merged, Date.now(), config)
+          return catchUp(merged, Date.now(), config, { allowRunaway: ALLOW_RUNAWAY })
         })
       })
       .finally(() => {
