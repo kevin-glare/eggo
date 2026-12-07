@@ -31,7 +31,12 @@ Worker + D1 (`worker/`), пуши через бота. Проект учебны
 
 `src/` (React-слой):
 - `usePet.ts` — главный хук-владелец состояния: сейвы (localStorage +
-  CloudStorage + сервер), тик раз в секунду, действия, автосинк.
+  CloudStorage + сервер), тик раз в секунду, действия; синком не
+  распоряжается — только отдаёт состояние планировщику.
+- `syncEngine.ts` (без React и сети) — планировщик синка: событие игрока →
+  POST сразу, возврат из фона/игры/меню → залп GET-опросов, в покое опрос и
+  heartbeat реже (POST пишет в базу, лимит общий), резервный канал — облако
+  Telegram. Каденс — константы этого файла; транспорт — `telegram.ts`.
 - `PetCanvas.tsx` — канвас-сцена с GSAP-твинами (сценки действий, торт, грязь).
 - `hints.ts` — одноразовые подсказки до первого успеха (флаги в localStorage,
   не в сейве).
@@ -44,10 +49,10 @@ Worker + D1 (`worker/`), пуши через бота. Проект учебны
   (`holidays`), отладка — `VITE_HOLIDAY_THEME=<id>|off`.
 
 `worker/src/`: `index` (роутер /sync, /notify + крон), `auth` (проверка
-Telegram initData), `sync` (слияние по lastTickAt), `repo` (D1), `pushes`
+Telegram initData), `sync` (слияние по полям — тот же `mergeStates`), `repo` (D1), `pushes`
 (крон пушей), `telegram-api`. Миграции — `worker/migrations/`.
 
-Тесты: `tests/` — игровое ядро и воркер (через fake D1).
+Тесты: `tests/` — игровое ядро, транспорт и планировщик синка, воркер (через fake D1).
 
 ## Команды
 
@@ -62,7 +67,9 @@ npm run worker:migrate && npm run worker:deploy   # прод API
 ## Поток данных
 
 Тап → `usePet` вызывает чистую функцию из `game/actions.ts` → `{state, ok, reason}`:
-отказ — тост, успех — setPet → localStorage + `POST /sync` (слияние по lastTickAt).
+отказ — тост, успех — setPet → localStorage + `POST /sync` сразу (слияние по
+полям). Чужие изменения приезжают GET-опросом: залпом после возврата в
+приложение, в покое — реже; если сервер недоступен — через облако Telegram.
 Тик раз в секунду: catchUp + tick + ensureDaily. Крон воркера досчитывает тот же
 PetState из D1 и решает (`game/notifications.ts`), слать ли пуш в Telegram.
 
