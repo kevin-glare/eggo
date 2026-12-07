@@ -89,6 +89,22 @@ describe('транспорт синка', () => {
     expect(lastSyncFailure()).toBe('network')
   })
 
+  it('«200» с не-JSON телом (заглушка вместо сервера) — провал, а не «сервер услышал»', async () => {
+    // иначе заглушка помечает событие доставленным и разрешает решать уход питомца
+    const { postSyncOnce, pullSyncOnce, lastSyncFailure } = await loadTelegram()
+    const captive = vi.fn(async () => new Response('<html>Войдите в сеть</html>', { status: 200 }))
+    vi.stubGlobal('fetch', captive)
+
+    expect(await pullSyncOnce()).toBeNull()
+    expect(await postSyncOnce(SAVE)).toBeNull()
+    expect(lastSyncFailure()).toBe('protocol')
+
+    // число — тоже не ответ сервера
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('42', { status: 200 })))
+    expect(await postSyncOnce(SAVE)).toBeNull()
+    expect(lastSyncFailure()).toBe('protocol')
+  })
+
   it('протухший initData: серия 401 перезагружает страницу один раз, а не по кругу', async () => {
     const reload = vi.fn()
     const sessionStorage = new Map<string, string>()

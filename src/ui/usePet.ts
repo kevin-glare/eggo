@@ -94,6 +94,8 @@ export function usePet(config: GameConfig) {
   const serverConsultedRef = useRef(false)
   /** стартовый синк закончился (любым исходом) — сторожу больше нечего делать */
   const startSyncSettledRef = useRef(false)
+  /** когда уход в фон последний раз отправлял сейв (pagehide не дублирует POST) */
+  const lastFlushAtRef = useRef(0)
   /** события планировщика — тосты и счётчик друзей; тексты зависят от языка, поэтому через ref */
   const onSyncEventRef = useRef<(event: SyncEvent) => void>(() => {})
   onSyncEventRef.current = (event) => {
@@ -196,6 +198,11 @@ export function usePet(config: GameConfig) {
       serverConsultedRef.current = !canSyncToServer()
     }
     startSyncSettledRef.current = true
+    // стартовый синк только что отдал серверу этот сейв — планировщику незачем
+    // повторять тот же POST сразу после старта (каждый POST пишет в базу)
+    if (best !== null && best.name !== null && serverConsultedRef.current) {
+      sync.acknowledged(best.lastEventAt)
+    }
     // питомца нет нигде — новая игра; чужой сейв досчитываем по времени отсутствия
     const resolved = best ?? createPet(Date.now(), config, rollAppearance(Math.random))
     if (!cancelled) {
@@ -317,8 +324,10 @@ useEffect(() => {
   // наоборот, оставляем серверу свежий снимок: страница вот-вот замрёт
   useEffect(() => {
     const onVisibility = () => {
-      if (document.hidden) sync.flush()
-      else sync.refresh()
+      if (document.hidden) {
+        lastFlushAtRef.current = Date.now()
+        sync.flush()
+      } else sync.refresh()
     }
     const refresh = () => sync.refresh()
     document.addEventListener('visibilitychange', onVisibility)
@@ -340,7 +349,9 @@ useEffect(() => {
       if (current === null || current.name === null) return
       const raw = serialize(current)
       void petStore.cloudBackupSave(raw)
-      void petStore.serverSync(raw, true)
+      // уход в фон только что отправил сейв обычным POST — keepalive-повтор
+      // был бы лишней записью в базу. Он нужен, только если flush не случился
+      if (Date.now() - lastFlushAtRef.current > 2_000) void petStore.serverSync(raw, true)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)

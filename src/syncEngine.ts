@@ -53,7 +53,7 @@ export const CLOUD_POLL_INTERVAL_MS = 8_000
 export const CLOUD_SAVE_INTERVAL_MS = 15_000
 /** Страховка: транспорт обязан завершаться сам, но планировщик не может зависнуть вместе с ним. */
 export const OP_DEADLINE_MS = 15_000
-/** Сколько раз за один вызов обмен может пойти по кругу (просьбы, пришедшие в полёте). */
+/** Сколько раундов подряд обмен повторяется, если во время него пришли новые просьбы. */
 const MAX_ROUNDS = 3
 
 /** Транспорт: одиночные попытки, без внутренних ретраев — частотой распоряжается планировщик. */
@@ -120,6 +120,11 @@ export interface SyncEngine {
   poll(): void
   /** как дела со связью — для строки статуса в меню */
   health(): SyncHealth
+  /**
+   * Стартовый синк уже отдал серверу событие с этим штампом: повторять его
+   * тем же POST сразу после старта незачем (каждый POST — записи в базу).
+   */
+  acknowledged(eventAt: number): void
   /** дождаться конца всех обменов в полёте (сеть и облако) — для тестов */
   idle(): Promise<void>
 }
@@ -290,31 +295,37 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     noteFailure()
   }
 
-  /** Один обмен с облаком: сначала читаем, затем — нужно ли — пишем свою копию. */
+  /** Один обмен с облаком: обязательно читаем, затем — нужно ли — пишем свою копию. */
   async function cloudLoop(): Promise<void> {
     const now = deps.now()
     const pollDue = forceCloud || now - cloudPollAt >= CLOUD_POLL_INTERVAL_MS
     const saveDue = rawNamed && raw !== null && (cloudDirty || now - cloudSaveAt >= CLOUD_SAVE_INTERVAL_MS)
     if (!pollDue && !saveDue) return
-    // сначала чтение: чужое событие должно успеть слиться, прежде чем мы
-    // перезапишем копию своим снимком, — иначе другие устройства его не увидят
-    let foreign = false
-    if (pollDue) {
-      cloudPollAt = now
-      forceCloud = false
-      const cloudRaw = await settled(transport.cloudLoad())
-      if (cloudRaw !== null) lastCloudOkAt = deps.now()
-      if (cloudRaw !== null && cloudRaw !== cloudSeen) {
-        cloudSeen = cloudRaw
-        foreign = true
-        applyRemote(cloudRaw)
-      }
+    // Чтение — перед КАЖДОЙ записью, а не только по расписанию опроса:
+    // своё событие отправляется сразу, и без чтения оно затирало бы чужое,
+    // положенное другим устройством между опросами. Расписание опроса
+    // ограничивает, как часто читаем, когда писать нечего
+    cloudPollAt = now
+    forceCloud = false
+    const cloudRaw = await settled(transport.cloudLoad())
+    if (cloudRaw !== null) lastCloudOkAt = deps.now()
+    // не прочитали при чужой записи в облаке — писать вслепую нельзя: затрём
+    // её. Пустое облако — не препятствие: новому устройству копия нужна
+    if (cloudRaw === null && cloudSeen !== null) return
+    if (cloudRaw !== null && cloudRaw !== cloudSeen) {
+      cloudSeen = cloudRaw
+      applyRemote(cloudRaw)
+      // сейчас в raw ещё дослияние — своей снимок уйдёт следующим проходом
+      return
     }
-    // приехало чужое: сейчас в raw ещё дослияние — снимок уйдёт следующим проходом
-    if (!saveDue || foreign || raw === null) return
+    if (!saveDue || raw === null) return
     cloudSaveAt = now
     cloudDirty = false
-    await transport.cloudSave(raw)
+    const saved = raw
+    await settled(transport.cloudSave(saved))
+    // своя запись — это и есть «что мы видели»: следующее чтение не должно
+    // принимать её за чужое событие и зря перерисовывать
+    cloudSeen = saved
   }
 
   function cloudExchange(): Promise<void> {
@@ -414,6 +425,14 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
     health() {
       return { lastServerOkAt: okAtOrNull(lastPostOkAt, lastPullOkAt), lastCloudOkAt, failingSince, failure }
+    },
+
+    acknowledged(eventAt) {
+      // стартовый синк только что отдал этот сейв серверу: и событие
+      // подтверждено, и heartbeat не нужен до обычного интервала
+      ackedEventAt = eventAt
+      lastPostOkAt = deps.now()
+      lastPullOkAt = deps.now()
     },
   }
 }

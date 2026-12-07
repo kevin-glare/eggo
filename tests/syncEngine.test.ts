@@ -6,6 +6,7 @@ import {
   BURST_INTERVAL_MS,
   BURST_WINDOW_MS,
   CLOUD_POLL_INTERVAL_MS,
+  CLOUD_SAVE_INTERVAL_MS,
   OFFLINE_AFTER_MS,
   OP_DEADLINE_MS,
   PULL_INTERVAL_MS,
@@ -35,21 +36,30 @@ interface Harness {
   set(state: PetState | null): void
   /** перевести часы планировщика */
   elapse(ms: number): void
+  /** сколько планировщик просил записать состояние (в хуке — перерисовки) */
+  setStateCalls: number
+  /** текущее время планировщика */
+  now(): number
   /** регулярный тик (в хуке — каждую секунду) и дождаться конца обмена */
   tick(): Promise<void>
 }
 
 function harness(initial: PetState | null, serverAvailable = true, ready = true): Harness {
   let now = T0
+  // общее облако: запись видна следующему чтению, как у настоящего Telegram
+  let cloud: string | null = null
   const h: Harness = {
     engine: null as unknown as SyncEngine,
     current: initial,
     post: vi.fn<(raw: string) => Promise<PostReply | null>>(),
     pull: vi.fn<() => Promise<SyncReply | null>>(),
-    cloudLoad: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
-    cloudSave: vi.fn<(raw: string) => Promise<void>>().mockResolvedValue(undefined),
+    cloudLoad: vi.fn(async () => cloud),
+    cloudSave: vi.fn(async (raw: string) => {
+      cloud = raw
+    }),
     events: [],
     failure: null,
+    setStateCalls: 0,
     set: (state) => {
       h.current = state
       h.engine.update(state)
@@ -57,6 +67,7 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
     elapse: (ms) => {
       now += ms
     },
+    now: () => now,
     tick: async () => {
       h.engine.poll()
       await h.engine.idle()
@@ -73,6 +84,7 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
     },
     now: () => now,
     setState: (update) => {
+      h.setStateCalls += 1
       h.current = update(h.current)
     },
     serverAvailable: () => serverAvailable,
@@ -168,19 +180,23 @@ describe('syncEngine — устройство видит то же, что и с
   it('залп идёт от начала запроса: медленный ответ не растягивает шаг', async () => {
     const h = await opened(pet())
     h.pull.mockClear()
-    // каждый ответ приходит через 600 мс
+    const base = T0
+    const sentAt: number[] = []
+    // каждый ответ приходит через 1,2 с
     h.pull.mockImplementation(async () => {
-      h.elapse(600)
+      sentAt.push(h.now() - base)
+      h.elapse(1_200)
       return { save: null }
     })
     h.engine.refresh()
     await h.engine.idle()
-    h.elapse(BURST_INTERVAL_MS)
-    await h.tick()
-    h.elapse(BURST_INTERVAL_MS)
-    await h.tick()
-    // шаг ровно 2 с: опрос в 0, 2 и 4 с, а не в 0, 2,6 и 5,2
-    expect(h.pull).toHaveBeenCalledTimes(3)
+    // секундные тики, как в хуке
+    for (let i = 0; i < 7; i++) {
+      h.elapse(1_000)
+      await h.tick()
+    }
+    // шаг 2 с от начала запроса: 0 → 2,2 → 4,4 → 6,6. От ответа выходило 0 → 3,2 → 6,4 → 9,6
+    expect(sentAt).toEqual([0, 2_200, 4_400, 6_600, 8_800, 11_000, 13_200, 15_400])
   })
 
   it('новое устройство, стартовый синк не доехал: питомец с сервера приезжает первым опросом', async () => {
@@ -237,8 +253,7 @@ describe('syncEngine — свои события доходят до серве�
     expect(h.post).toHaveBeenCalledTimes(1)
   })
 
-  it('изменение без штампа, сделанное пока другой POST в полёте, не съедается его успехом', async () => {
-    const local = pet()
+  it('изменение без штампа, сделанное пока другой POST в полёте, не съедается его успехом', async () => {    const local = pet()
     const h = harness(local)
     let release: (reply: PostReply) => void = () => {}
     h.post.mockImplementationOnce(() => new Promise<PostReply | null>((resolve) => (release = resolve)))
@@ -253,6 +268,38 @@ describe('syncEngine — свои события доходят до серве�
 
     expect(h.post).toHaveBeenCalledTimes(2)
     expect(posted(h.post.mock.calls[1]![0]).pet.achievements).toEqual(['streak-7'])
+  })
+
+  it('возврат в приложение и изменение, случившиеся пока обмен в полёте, не теряются', async () => {
+    const local = pet()
+    const server = { ...local, sleeping: true, lastEventAt: T0 + 5_000 }
+    const h = harness(local)
+    let release: (reply: PostReply) => void = () => {}
+    // сервер в полёте успел услышать сон с другого устройства
+    h.post.mockImplementationOnce(() => new Promise<PostReply | null>((resolve) => (release = resolve)))
+    h.post.mockImplementation(async (raw) => ({ save: raw === serialize(local) ? serialize(server) : raw, invited: 0 }))
+
+    h.set(local)
+    h.engine.refresh()
+    h.set({ ...local, stars: 5 })
+    h.engine.flush()
+    release({ save: serialize(server), invited: 0 })
+    await h.engine.idle()
+
+    // изменение не потеряно: второй POST его унёс; чужой сон приехал ответом сервера
+    expect(h.post).toHaveBeenCalledTimes(2)
+    expect(posted(h.post.mock.calls[1]![0]).pet.stars).toBe(5)
+    expect(h.current?.sleeping).toBe(true)
+  })
+
+  it('стартовый синк уже доставил событие — планировщик не повторяет тот же POST', async () => {
+    const local = pet()
+    const h = harness(local)
+    echoServer(h, local)
+    h.engine.acknowledged(local.lastEventAt)
+    h.set(local)
+    await h.tick()
+    expect(h.post).not.toHaveBeenCalled()
   })
 
   it('в покое свой сейв уходит раз в минуту: каждый POST пишет в базу, а лимит записей общий на всех', async () => {
@@ -355,6 +402,102 @@ describe('syncEngine — резервный канал: облако Telegram', 
     await h.tick()
     expect(h.cloudLoad).toHaveBeenCalledTimes(1)
     expect(h.cloudSave).not.toHaveBeenCalled()
+  })
+
+  it('в покое аварийная копия обновляется раз в CLOUD_SAVE_INTERVAL', async () => {
+    const h = await opened(pet())
+    h.cloudSave.mockClear()
+
+    h.elapse(CLOUD_SAVE_INTERVAL_MS - 1_000)
+    await h.tick()
+    expect(h.cloudSave).not.toHaveBeenCalled()
+    h.elapse(1_000)
+    await h.tick()
+    expect(h.cloudSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('своя запись не затирает чужое событие: перед записью облако читается даже вне расписания', async () => {
+    // общее облако Telegram: значение целиком, как его видят оба устройства
+    let cloud: string | null = null
+    const shared = {
+      cloudLoad: async () => cloud,
+      cloudSave: async (raw: string) => {
+        cloud = raw
+      },
+    }
+    const openOn = async (state: PetState) => {
+      const h = harness(state)
+      echoServer(h, state)
+      h.cloudLoad.mockImplementation(shared.cloudLoad)
+      h.cloudSave.mockImplementation(shared.cloudSave)
+      h.set(state)
+      await h.engine.idle()
+      return h
+    }
+    const local = pet()
+    const a = await openOn(local)
+    const b = await openOn(local)
+
+    // B уложил питомца — событие ушло и на сервер, и в облако
+    b.elapse(1_000)
+    b.set({ ...local, sleeping: true, lastEventAt: T0 + 1_000 })
+    await b.engine.idle()
+    expect(cloud).toContain('"sleeping":true')
+
+    // A открывает достижение: запись в облако назрела, а опрос по расписанию — нет
+    a.elapse(2_000)
+    a.set({ ...local, achievements: ['streak-7'] })
+    a.engine.flush()
+    await a.engine.idle()
+
+    // A сначала прочёл чужое — и не затёр его своим снимком
+    expect(a.current?.sleeping).toBe(true)
+    expect(cloud).toContain('"sleeping":true')
+  })
+
+  it('запись в облако не держит канал дольше дедлайна', async () => {
+    vi.useFakeTimers()
+    const local = pet()
+    const h = harness(local)
+    echoServer(h, local)
+    // облако приняло запись и замолчало навсегда
+    h.cloudSave.mockImplementationOnce(() => new Promise<void>(() => {}))
+    h.set(local)
+    await vi.advanceTimersByTimeAsync(OP_DEADLINE_MS + 1)
+    await h.engine.idle()
+
+    h.cloudLoad.mockClear()
+    h.elapse(CLOUD_POLL_INTERVAL_MS)
+    await h.tick()
+    expect(h.cloudLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('свой снимок из облака не считается чужим: лишней перерисовки нет', async () => {
+    const local = pet()
+    // в облаке лежит свой старый снимок — содержательно другой
+    let cloud: string | null = serialize({ ...local, stars: 0, lastEventAt: T0 - HOUR })
+    const h = harness(local)
+    echoServer(h, local)
+    h.cloudLoad.mockImplementation(async () => cloud)
+    h.cloudSave.mockImplementation(async (raw: string) => {
+      cloud = raw
+    })
+    h.set(local)
+    await h.engine.idle()
+    // первое чтение: снимок ещё не видели — запись пропущена; второе: пишем свой
+    h.elapse(1_000)
+    await h.tick()
+    expect(posted(cloud ?? '').pet.lastEventAt).toBe(T0)
+
+    h.setStateCalls = 0
+    h.elapse(CLOUD_POLL_INTERVAL_MS)
+    await h.tick()
+    expect(h.setStateCalls).toBe(0)
+  })
+
+  it('пустое облако — не препятствие: на новом устройстве копия появляется', async () => {
+    const h = await opened(pet())
+    expect(h.cloudSave).toHaveBeenCalledTimes(1)
   })
 })
 

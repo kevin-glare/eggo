@@ -78,7 +78,7 @@ const SYNC_RETRY_DELAYS_MS = [1_500, 3_000, 6_000] as const
  * initData. Guard'ы против цикла: не чаще раза в четверть часа и не больше
  * двух раз за сессию вебвью; не помогло — живём локально с тостом «нет связи».
  */
-const AUTH_RELOAD_AFTER_STREAK = 8 // одна мёртвая цепочка синка ≈ пять 401
+const AUTH_RELOAD_AFTER_STREAK = 8 // обмен планировщика даёт два 401 (POST и GET): серия — четыре обмена
 const AUTH_RELOAD_COOLDOWN_MS = 15 * 60_000
 const AUTH_RELOAD_STATE_KEY = 'eggo.authReload.v1'
 const AUTH_RELOAD_NOTE_KEY = 'eggo.authReloadNote.v1'
@@ -280,22 +280,27 @@ async function within<T>(ms: number, request: (signal: AbortSignal) => Promise<T
 
 function parseSave(text: string): { save: string | null; invited: unknown } | null {
   try {
-    const data = JSON.parse(text) as { save?: unknown; invited?: unknown }
-    return { save: typeof data.save === 'string' ? data.save : null, invited: data.invited }
+    const data = JSON.parse(text) as unknown
+    // ответ сервера — всегда объект; строка, число или HTML-заглушка с кодом
+    // 200 (captive portal) — не сервер, и «услышанным» считать нельзя
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return null
+    const { save, invited } = data as { save?: unknown; invited?: unknown }
+    return { save: typeof save === 'string' ? save : null, invited }
   } catch {
     return null
   }
 }
 
-function parseReply(text: string): SyncReply {
-  return parseSave(text) ?? { save: null }
+function parseReply(text: string): SyncReply | null {
+  return parseSave(text)
 }
 
-function parsePostReply(text: string): PostReply {
+function parsePostReply(text: string): PostReply | null {
   const parsed = parseSave(text)
-  const invited = parsed?.invited
+  if (parsed === null) return null
+  const { invited } = parsed
   return {
-    save: parsed?.save ?? null,
+    save: parsed.save,
     invited: typeof invited === 'number' && invited >= 0 ? invited : null,
   }
 }
@@ -307,7 +312,7 @@ function parsePostReply(text: string): PostReply {
 async function requestSync<T extends SyncReply>(
   path: string,
   init: RequestInit,
-  parse: (text: string) => T,
+  parse: (text: string) => T | null,
 ): Promise<T | null> {
   if (!tg()?.initData) return null
   const response = await within(SYNC_TIMEOUT_MS, (signal) => fetch(`${API_URL}${path}`, { ...init, signal }))
@@ -326,8 +331,15 @@ async function requestSync<T extends SyncReply>(
     lastFailure = 'network'
     return null
   }
+  const parsed = parse(text)
+  // 200 с непонятным телом — обманка сети, а не ответ сервера: попытку
+  // считаем проваленной, иначе событие «доехало» без сервера
+  if (parsed === null) {
+    lastFailure = 'protocol'
+    return null
+  }
   lastFailure = null
-  return parse(text)
+  return parsed
 }
 
 /**
