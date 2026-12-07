@@ -171,7 +171,6 @@ function drawFirework(
   const local = (t + ph) % FW_CYCLE
   ctx.save()
   ctx.globalAlpha = intensity
-  ctx.save()
   if (local < FW_RISE) {
     // заряд летит вверх, оставляя короткий след
     const p = local / FW_RISE
