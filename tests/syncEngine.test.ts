@@ -154,6 +154,35 @@ describe('syncEngine — устройство видит то же, что и с
     expect(h.pull).toHaveBeenCalledTimes(5)
   })
 
+  it('пачка событий возврата (focus, pageshow, visibilitychange) стоит один опрос, а не три', async () => {
+    const h = await opened(pet())
+    h.pull.mockClear()
+
+    h.engine.refresh()
+    h.engine.refresh()
+    h.engine.refresh()
+    await h.engine.idle()
+    expect(h.pull).toHaveBeenCalledTimes(1)
+  })
+
+  it('залп идёт от начала запроса: медленный ответ не растягивает шаг', async () => {
+    const h = await opened(pet())
+    h.pull.mockClear()
+    // каждый ответ приходит через 600 мс
+    h.pull.mockImplementation(async () => {
+      h.elapse(600)
+      return { save: null }
+    })
+    h.engine.refresh()
+    await h.engine.idle()
+    h.elapse(BURST_INTERVAL_MS)
+    await h.tick()
+    h.elapse(BURST_INTERVAL_MS)
+    await h.tick()
+    // шаг ровно 2 с: опрос в 0, 2 и 4 с, а не в 0, 2,6 и 5,2
+    expect(h.pull).toHaveBeenCalledTimes(3)
+  })
+
   it('новое устройство, стартовый синк не доехал: питомец с сервера приезжает первым опросом', async () => {
     const server = pet()
     const h = harness(null)

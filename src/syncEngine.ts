@@ -35,6 +35,8 @@ export const PULL_INTERVAL_MS = 10_000
 /** Возврат из фона, игры или меню: опрос идёт залпом, пока открыто окно. */
 export const BURST_INTERVAL_MS = 2_000
 export const BURST_WINDOW_MS = 30_000
+/** События возврата в приложение приходят пачкой: ближе друг к другу, чем этот интервал, считаются одним возвращением. */
+export const REFRESH_COALESCE_MS = 1_000
 /**
  * Как часто в покое отдаём свой сейв целиком. Событие игрока уходит сразу,
  * а heartbeat нужен лишь затем, чтобы сервер знал, что игрок рядом: каждый
@@ -152,6 +154,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   let postFailures = 0
   let pullFailures = 0
   let forcePull = false
+  let refreshedAt = NEVER
   let burstUntil = 0
   /** с какого момента связь пропала; null — связь есть */
   let failingSince: number | null = null
@@ -259,8 +262,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         ackedEventAt = postedEventAt ?? ackedEventAt
         if (dirtySeq <= postedSeq) dirtySeq = 0
         postFailures = 0
-        lastPostOkAt = deps.now()
-        lastPullOkAt = lastPostOkAt
+        // ритм считаем от начала запроса: медленный ответ не растягивает шаг
+        lastPostOkAt = now
+        lastPullOkAt = now
         deps.onEvent({ type: 'invited', count: reply.invited ?? null })
         // сначала «сервер услышал» — и только потом слияние: оно решает уход
         noteSuccess()
@@ -272,10 +276,11 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       noteFailure()
       // POST потерялся — сразу спрашиваем GET-ом: часть сетей теряет только POST с телом
     }
+    const pullSentAt = deps.now()
     const reply = await settled(transport.pull())
     if (reply !== null) {
       pullFailures = 0
-      lastPullOkAt = deps.now()
+      lastPullOkAt = pullSentAt
       noteSuccess()
       applyRemote(reply.save)
       return
@@ -387,8 +392,11 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
     refresh() {
       const now = deps.now()
-      // активный залп не продлеваем: focus, pageshow и visibilitychange
-      // приходят пачкой, и каждый всё равно заставляет спросить сразу
+      // focus, pageshow и visibilitychange приходят пачкой: один опрос на всех
+      if (now - refreshedAt < REFRESH_COALESCE_MS) return
+      refreshedAt = now
+      // активный залп не продлеваем: каждое следующее возвращение в приложение
+      // и так заставляет спросить сразу
       if (now >= burstUntil) burstUntil = now + BURST_WINDOW_MS
       forcePull = true
       forceCloud = true
