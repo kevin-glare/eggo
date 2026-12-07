@@ -72,6 +72,7 @@ export default function App() {
     activate,
     reset,
     syncNow,
+    syncStatus,
   } = usePet(config)
   // служебные кнопки шапки: состояние тумблера пушей живёт на сервере
   const {
@@ -475,6 +476,7 @@ export default function App() {
           invited={invited}
           perFriend={config.shop.referralStarsPerFriend}
           version={APP_VERSION}
+          syncStatus={syncStatus}
         />
       )}
     </main>

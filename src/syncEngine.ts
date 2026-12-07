@@ -95,6 +95,18 @@ export interface SyncDeps {
   onEvent(event: SyncEvent): void
 }
 
+/** Что известно о связи устройства — для строки статуса в меню. */
+export interface SyncHealth {
+  /** последний успешный обмен с сервером; null — в этой сессии его не было */
+  lastServerOkAt: number | null
+  /** последний успешный обмен с облаком Telegram; null — не было или облака нет */
+  lastCloudOkAt: number | null
+  /** с какого момента попытки падают подряд; null — связь есть */
+  failingSince: number | null
+  /** последняя причина провала ('network', 'http-401'…); null — неизвестна */
+  failure: string | null
+}
+
 export interface SyncEngine {
   /** состояние изменилось (тик или действие): запомнить сейв; новое событие игрока — отправить сейчас */
   update(state: PetState | null): void
@@ -104,6 +116,8 @@ export interface SyncEngine {
   refresh(): void
   /** регулярный тик: планировщик сам решает, что пора */
   poll(): void
+  /** как дела со связью — для строки статуса в меню */
+  health(): SyncHealth
   /** дождаться конца всех обменов в полёте (сеть и облако) — для тестов */
   idle(): Promise<void>
 }
@@ -141,6 +155,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   let burstUntil = 0
   /** с какого момента связь пропала; null — связь есть */
   let failingSince: number | null = null
+  let failure: string | null = null
+  let lastCloudOkAt: number | null = null
   let warnedAt = NEVER
   let warned = false
   let inFlight: Promise<void> | null = null
@@ -190,6 +206,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
   function noteSuccess(): void {
     failingSince = null
+    failure = null
     if (warned) {
       warned = false
       deps.onEvent({ type: 'online' })
@@ -200,6 +217,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   function noteFailure(): void {
     const now = deps.now()
     if (failingSince === null) failingSince = now
+    failure = transport.lastError?.() ?? 'network'
     // короткий сбой — не повод для тоста; предупреждаем, только когда связи нет долго
     if (now - failingSince >= OFFLINE_AFTER_MS && now - warnedAt >= WARN_INTERVAL_MS) {
       warnedAt = now
@@ -244,8 +262,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         lastPostOkAt = deps.now()
         lastPullOkAt = lastPostOkAt
         deps.onEvent({ type: 'invited', count: reply.invited ?? null })
-        applyRemote(reply.save)
+        // сначала «сервер услышал» — и только потом слияние: оно решает уход
         noteSuccess()
+        applyRemote(reply.save)
         return
       }
       postFailures += 1
@@ -257,8 +276,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     if (reply !== null) {
       pullFailures = 0
       lastPullOkAt = deps.now()
-      applyRemote(reply.save)
       noteSuccess()
+      applyRemote(reply.save)
       return
     }
     pullFailures += 1
@@ -279,6 +298,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       cloudPollAt = now
       forceCloud = false
       const cloudRaw = await settled(transport.cloudLoad())
+      if (cloudRaw !== null) lastCloudOkAt = deps.now()
       if (cloudRaw !== null && cloudRaw !== cloudSeen) {
         cloudSeen = cloudRaw
         foreign = true
@@ -383,5 +403,15 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     async idle() {
       while (pending.size > 0) await Promise.all([...pending])
     },
+
+    health() {
+      return { lastServerOkAt: okAtOrNull(lastPostOkAt, lastPullOkAt), lastCloudOkAt, failingSince, failure }
+    },
   }
+}
+
+/** Общий момент последнего успеха: null — успеха в этой сессии не было. */
+function okAtOrNull(...moments: number[]): number | null {
+  const latest = Math.max(...moments)
+  return Number.isFinite(latest) ? latest : null
 }

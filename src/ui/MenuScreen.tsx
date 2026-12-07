@@ -75,6 +75,8 @@ interface MenuScreenProps {
   /** звёздочек за каждого друга из config.shop.referralStarsPerFriend */
   perFriend: number
   version: string
+  /** строка состояния синка под версией; null — строки нет (вне Telegram) */
+  syncStatus: string | null
 }
 
 /**
@@ -112,6 +114,7 @@ export default function MenuScreen({
   invited,
   perFriend,
   version,
+  syncStatus,
 }: MenuScreenProps) {
   const str = useStrings()
   const lang = useLang()
@@ -411,6 +414,7 @@ export default function MenuScreen({
               <p className="menu-footer">
                 Eggo {str.menuVersion} {version}
               </p>
+              {syncStatus !== null && <p className="menu-footer sync-status">{syncStatus}</p>}
             </>
           ) : (
             <div className="menu-sub">

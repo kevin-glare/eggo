@@ -29,6 +29,8 @@ interface Harness {
   cloudLoad: ReturnType<typeof vi.fn<() => Promise<string | null>>>
   cloudSave: ReturnType<typeof vi.fn<(raw: string) => Promise<void>>>
   events: SyncEvent[]
+  /** что транспорт считает последней причиной провала */
+  failure: string | null
   /** как в хуке: состояние стало текущим (рендер), затем ушло планировщику (эффект) */
   set(state: PetState | null): void
   /** перевести часы планировщика */
@@ -47,6 +49,7 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
     cloudLoad: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
     cloudSave: vi.fn<(raw: string) => Promise<void>>().mockResolvedValue(undefined),
     events: [],
+    failure: null,
     set: (state) => {
       h.current = state
       h.engine.update(state)
@@ -61,7 +64,13 @@ function harness(initial: PetState | null, serverAvailable = true, ready = true)
   }
   h.engine = createSyncEngine({
     config: DEFAULT_CONFIG,
-    transport: { post: h.post, pull: h.pull, cloudLoad: h.cloudLoad, cloudSave: h.cloudSave },
+    transport: {
+      post: h.post,
+      pull: h.pull,
+      cloudLoad: h.cloudLoad,
+      cloudSave: h.cloudSave,
+      lastError: () => h.failure,
+    },
     now: () => now,
     setState: (update) => {
       h.current = update(h.current)
@@ -406,5 +415,26 @@ describe('syncEngine — когда связи нет', () => {
     expect(h.post).not.toHaveBeenCalled()
     expect(h.pull).not.toHaveBeenCalled()
     expect(h.events).toEqual([])
+  })
+
+  it('здоровье синка видно снаружи: когда последний раз слышали сервер и что не так', async () => {
+    const local = pet()
+    const h = harness(local)
+    h.failure = 'http-429'
+    h.post.mockResolvedValue(null)
+    h.pull.mockResolvedValue(null)
+    h.set(local)
+    await h.engine.idle()
+    expect(h.engine.health()).toEqual({ lastServerOkAt: null, lastCloudOkAt: null, failingSince: T0, failure: 'http-429' })
+
+    h.failure = null
+    echoServer(h, local)
+    h.elapse(POST_INTERVAL_MS)
+    await h.tick()
+    expect(h.engine.health()).toMatchObject({
+      lastServerOkAt: T0 + POST_INTERVAL_MS,
+      failingSince: null,
+      failure: null,
+    })
   })
 })

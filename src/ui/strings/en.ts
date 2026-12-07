@@ -4,6 +4,15 @@
  */
 import type { Strings } from './ru'
 
+/** How long ago, shortly: 12s, 5 min, 2 h. */
+function agoShort(ms: number): string {
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h`
+}
+
 export const en: Strings = {
   loading: 'Loading your pet…',
   ageLabel: 'Age:',
@@ -11,6 +20,14 @@ export const en: Strings = {
   syncOffline: '📶 Server unreachable — progress is saved on this device',
   syncOnline: '✅ Server connection restored',
   syncReloaded: '🔄 App restarted to refresh the server connection',
+  syncStatus: (serverAgoMs: number | null, failingForMs: number | null, cloudAgoMs: number | null): string => {
+    if (failingForMs === null) {
+      if (serverAgoMs === null) return '☁️ Sync: connecting…'
+      return serverAgoMs < 5_000 ? '☁️ Sync: just now' : `☁️ Sync: ${agoShort(serverAgoMs)} ago`
+    }
+    const viaCloud = cloudAgoMs !== null && cloudAgoMs < 60_000 ? ' · via cloud' : ''
+    return `☁️ Sync: offline ${agoShort(failingForMs)}${viaCloud}`
+  },
   stage: {
     egg: '🥚 Egg',
     baby: '🐣 Baby',

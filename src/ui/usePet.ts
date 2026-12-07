@@ -754,6 +754,18 @@ useEffect(() => {
     return result
   }, [config])
 
+  // строка состояния синка для меню: на каждом устройстве видно, когда оно
+  // последний раз слышало сервер. Вне Telegram канала нет — строки тоже
+  const health = sync.health()
+  const statusNow = Date.now()
+  const syncStatus = canSyncToServer()
+    ? str.syncStatus(
+        health.lastServerOkAt === null ? null : statusNow - health.lastServerOkAt,
+        health.failingSince === null ? null : statusNow - health.failingSince,
+        health.lastCloudOkAt === null ? null : statusNow - health.lastCloudOkAt,
+      )
+    : null
+
   return {
     pet,
     notice,
@@ -780,5 +792,6 @@ useEffect(() => {
     reset,
     /** вернуть свежесть немедленно — экраны зовут, закрываясь (игра, меню) */
     syncNow: sync.refresh,
+    syncStatus,
   }
 }

@@ -16,6 +16,15 @@ function pluralDays(n: number): string {
   return 'дней'
 }
 
+/** Сколько прошло — коротко: 12 с, 5 мин, 2 ч. */
+function agoShort(ms: number): string {
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds} с`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} мин`
+  return `${Math.floor(minutes / 60)} ч`
+}
+
 /** Русская плюрализация: 1 неделю, 2 недели, 5 недель. */
 function pluralWeeks(n: number): string {
   const mod10 = n % 10
@@ -42,6 +51,18 @@ export const ru = {
   syncOffline: '📶 Нет связи с сервером — прогресс сохраняется на устройстве',
   syncOnline: '✅ Связь с сервером восстановлена',
   syncReloaded: '🔄 Перезапустили мини-апп, чтобы обновить связь с сервером',
+  /**
+   * Строка состояния синка в меню: на каждом устройстве видно, слышит ли оно
+   * сервер. Аргументы — сколько миллисекунд назад; null — в этой сессии не было.
+   */
+  syncStatus: (serverAgoMs: number | null, failingForMs: number | null, cloudAgoMs: number | null): string => {
+    if (failingForMs === null) {
+      if (serverAgoMs === null) return '☁️ Синк: соединяемся…'
+      return serverAgoMs < 5_000 ? '☁️ Синк: только что' : `☁️ Синк: ${agoShort(serverAgoMs)} назад`
+    }
+    const viaCloud = cloudAgoMs !== null && cloudAgoMs < 60_000 ? ' · идёт через облако' : ''
+    return `☁️ Синк: нет связи ${agoShort(failingForMs)}${viaCloud}`
+  },
   stage: {
     egg: '🥚 Яйцо',
     baby: '🐣 Малыш',
