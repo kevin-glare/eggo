@@ -50,7 +50,12 @@ interface ExecutionContext {
 }
 
 function json(data: unknown, status: number, cors: Record<string, string>): Response {
-  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...cors } })
+  // ответы /sync нельзя кэшировать: клиент опрашивает один и тот же адрес,
+  // и кэш по пути (проки операторов) иначе годами отдаёт устаревший сейв
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors },
+  })
 }
 
 function readBody(body: SyncBody): { initData: string; save: string | null; tzOffset: number | null } | null {

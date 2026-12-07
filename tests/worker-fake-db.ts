@@ -28,6 +28,8 @@ export class FakeDb implements D1Database {
   scores: FakeScoreRow[] = []
   /** архив ушедших питомцев */
   departed: FakeDepartedRow[] = []
+  /** какие запросы выполнялись на запись — по началу SQL-строки */
+  runs: string[] = []
 
   constructor(rows: Array<Partial<UserRow> & { telegram_id: number }> = []) {
     this.users = rows.map((row) => ({
@@ -103,6 +105,7 @@ export class FakeDb implements D1Database {
         return { results: [] }
       },
       run: async (): Promise<unknown> => {
+        this.runs.push(query)
         if (query.startsWith('INSERT INTO departed_pets')) {
           // апсерт: повторный архив одного питомца обновляет снимок
           const [telegram_id, pet_created_at, save_json, archived_at] = vals as [number, number, string, number]

@@ -82,6 +82,23 @@ describe('POST /sync льёт рекорды в лидерборд', () => {
     await postSync(db, initData, saveWithBest({ snake: 0, memory: -5, flappy: 42 }))
     expect(db.scores.map((s) => s.game)).toEqual(['flappy'])
   })
+
+  it('неизменный рекорд не переписывается: записи в базу тарифицируются, лимит общий на всех', async () => {
+    const db = new FakeDb()
+    const initData = await signedInitData(7, 'Кевин')
+    const scoreWrites = () => db.runs.filter((query) => query.startsWith('INSERT INTO scores')).length
+    await postSync(db, initData, saveWithBest({ snake: 120, memory: 8 }))
+    expect(scoreWrites()).toBe(2)
+
+    // те же рекорды: пишется только новая игра
+    await postSync(db, initData, saveWithBest({ snake: 120, memory: 8, flappy: 5 }))
+    expect(scoreWrites()).toBe(3)
+
+    // вырос один: пишется только он
+    await postSync(db, initData, saveWithBest({ snake: 130, memory: 8, flappy: 5 }))
+    expect(scoreWrites()).toBe(4)
+    expect(db.scores.find((s) => s.game === 'snake')?.best).toBe(130)
+  })
 })
 
 describe('GET /leaderboard', () => {

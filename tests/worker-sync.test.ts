@@ -184,6 +184,11 @@ describe('GET /sync — запасной pull состояния из базы',
     expect(preflight.headers.get('Access-Control-Allow-Methods')).toContain('GET')
     expect(preflight.headers.get('Access-Control-Max-Age')).not.toBeNull()
   })
+
+  it('ответ нельзя кэшировать: кэш по пути иначе годами отдаёт устаревший сейв', async () => {
+    const response = await getSync(dbWith(saveAt(5_000)), await signedInitData())
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  })
 })
 
 describe('POST /sync — архив сменившегося питомца (departed_pets)', () => {

@@ -201,6 +201,10 @@ export interface LeaderRow {
  * Апсерт рекордов сейва в таблицу лидерборда: по максимуму — повторный
  * синк с меньшим счётом ничего не портит. Мусор (не числа, нули и меньше)
  * не записывается.
+ *
+ * Неизменный рекорд не переписывается: раньше каждый POST писал все строки
+ * (до пяти записей из шести за синк), а дневной лимит записей у базы один
+ * на всех игроков. Чтение в пятьдесят раз дешевле записи — сверяемся сначала.
  */
 export async function upsertScores(
   db: D1Database,
@@ -210,6 +214,7 @@ export async function upsertScores(
 ): Promise<void> {
   for (const [game, score] of Object.entries(best)) {
     if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0) continue
+    if ((await fetchScore(db, game, telegramId)) >= score) continue
     await db
       .prepare(
         `INSERT INTO scores (telegram_id, game, best, updated_at) VALUES (?, ?, ?, ?)
@@ -220,6 +225,15 @@ export async function upsertScores(
       .bind(telegramId, game, Math.floor(score), nowMs)
       .run()
   }
+}
+
+/** Рекорд игрока в одной игре; 0 — ещё не играл. */
+export async function fetchScore(db: D1Database, game: string, telegramId: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT best FROM scores WHERE game = ? AND telegram_id = ?')
+    .bind(game, telegramId)
+    .first<{ best: number }>()
+  return row?.best ?? 0
 }
 
 /** Топ-таблица одной игры: сильнейшие сверху, при равенстве — кто раньше. */
@@ -239,14 +253,11 @@ export async function fetchLeaderboard(db: D1Database, game: string, limit: numb
 
 /** Место игрока в игре: сколько рекордов строго выше его собственного; null — рекорда нет. */
 export async function fetchScoreRank(db: D1Database, game: string, telegramId: number): Promise<number | null> {
-  const mine = await db
-    .prepare('SELECT best FROM scores WHERE game = ? AND telegram_id = ?')
-    .bind(game, telegramId)
-    .first<{ best: number }>()
-  if (mine === null) return null
+  const mine = await fetchScore(db, game, telegramId)
+  if (mine === 0) return null
   const row = await db
     .prepare('SELECT COUNT(*) AS n FROM scores WHERE game = ? AND best > ?')
-    .bind(game, mine.best)
+    .bind(game, mine)
     .first<{ n: number }>()
   return (row?.n ?? 0) + 1
 }
