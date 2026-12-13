@@ -375,7 +375,9 @@ export const DEFAULT_CONFIG: GameConfig = {
   // достижения: пороги поверх уже существующих полей сейва
   achievements: {
     streakDays: [7, 14, 30],
-    ageDays: [7, 30],
+    // возраст: вехи и после первого месяца — до года включительно,
+    // иначе после 30 дней расти дальше нечему
+    ageDays: [7, 30, 100, 180, 365],
     minigameBest: 100,
     friendshipWeeks: [2, 6],
     referralFriends: [1, 3],

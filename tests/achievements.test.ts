@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { allAchievementIds, evaluateAchievements } from '../src/game/achievements'
 import { DEFAULT_CONFIG } from '../src/game/config'
 import { FRIENDSHIP_WEEK_MS } from '../src/game/streak'
+import { en } from '../src/ui/strings/en'
+import { ru } from '../src/ui/strings/ru'
 import { DAY, hatchedPet, makePet } from './helpers'
 
 const NOW = Date.UTC(2026, 10, 14, 12, 0, 0)
@@ -11,10 +13,20 @@ describe('achievements — каталог', () => {
     const ids = allAchievementIds(DEFAULT_CONFIG)
     expect(ids).toContain('streak-7')
     expect(ids).toContain('age-30')
+    expect(ids).toContain('age-100')
+    expect(ids).toContain('age-180')
+    expect(ids).toContain('age-365')
     expect(ids).toContain('score-100')
     expect(ids).toContain('all-games')
     expect(ids).toContain('stars-300')
-    expect(ids).toHaveLength(15)
+    expect(ids).toHaveLength(18)
+  })
+
+  it('у каждого достижения есть название в обоих словарях: без строки меню покажет голый id', () => {
+    for (const id of allAchievementIds(DEFAULT_CONFIG)) {
+      expect(ru.achievements[id]?.title, id).toBeTruthy()
+      expect(en.achievements[id]?.title, id).toBeTruthy()
+    }
   })
 
   it('у свежего питомца ничего не открыто', () => {
@@ -33,6 +45,16 @@ describe('achievements — пороги', () => {
     expect(ids).toContain('lvl-3')
     expect(ids).not.toContain('streak-14')
     expect(ids).not.toContain('stars-300')
+  })
+
+  it('возрастные вехи после первого месяца: 100, 180 и 365 дней', () => {
+    const ids = (ageDays: number) => evaluateAchievements(makePet(DEFAULT_CONFIG, { ageMs: ageDays * DAY }), DEFAULT_CONFIG, NOW)
+    expect(ids(99)).not.toContain('age-100')
+    expect(ids(100)).toContain('age-100')
+    expect(ids(100)).not.toContain('age-180')
+    expect(ids(180)).toContain('age-180')
+    expect(ids(180)).not.toContain('age-365')
+    expect(ids(365)).toContain('age-365')
   })
 
   it('недели дружбы считаются от createdAt', () => {
