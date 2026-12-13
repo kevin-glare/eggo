@@ -1,3 +1,4 @@
+import type { SceneEventKind } from '../game/types'
 import type { DayPalette, RGB } from './dayCycle'
 import { GROUND_Y } from './petArt'
 
@@ -571,7 +572,7 @@ function drawBoatDecor(ctx: CanvasRenderingContext2D, x: number, y: number, now:
  */
 export function drawSceneEvent(
   ctx: CanvasRenderingContext2D,
-  kind: 'star' | 'butterfly' | 'bubbles',
+  kind: SceneEventKind,
   x: number,
   y: number,
   now: number,

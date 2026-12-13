@@ -38,6 +38,7 @@ export function createPet(now: number, config: GameConfig, appearance: PetAppear
     cosmetics: { owned: [], accessories: { head: null, face: null, neck: null }, decor: { meadow: null, sea: null } },
     services: { feedUntil: 0, washUntil: 0, sleepUntil: 0, lastFeedAt: 0, lastWashAt: 0 },
     ranAwayAt: null,
+    collection: { found: [], claimed: [] },
   }
 }
 

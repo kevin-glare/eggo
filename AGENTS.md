@@ -20,11 +20,12 @@ Worker + D1 (`worker/`), пуши через бота. Проект учебны
 `src/game/`:
 - `types.ts` — Stage, Mood, Stats, PetState.
 - `config.ts` — «пульт баланса»: распад статов, сон, критичность, эволюция,
-  действия, квесты, стрики, пуши; `DEFAULT_CONFIG` и `DEV_CONFIG` (время ×60).
+  действия, квесты, стрики, находки, пуши; `DEFAULT_CONFIG` и `DEV_CONFIG` (время ×60).
 - `engine.ts` — createPet, tick, getMood, desire.
 - `actions.ts` — feed/play/wash/pet/сон/имя → `ActionResult{ok, reason}`.
 - `storage.ts` — serialize/deserialize, catchUp (досчёт оффлайна), mergeRemoteSave.
 - `quests.ts`, `streak.ts` — дневные задания и серия дней.
+- `collection.ts` — находки и коллекция: розыгрыш по весам, повторок в звёздочки, награда за набор.
 - `appearance.ts` — «гены» внешности питомца.
 - `notifications.ts` — какие пуши пора слать (решение; отправка — в воркере).
 - `holidays.ts` — праздничные окна: какая тема оформления активна сегодня.

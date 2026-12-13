@@ -7,7 +7,7 @@ import { SCENE_EVENT_KINDS } from './events'
 import { ALL_QUESTS } from './quests'
 import type { DailyQuests } from './quests'
 import { applyAutoServices } from './services'
-import type { PetAccessorySlots, PetCosmetics, PetRequest, PetState, RequestKind, SceneEvent, Stats } from './types'
+import type { PetAccessorySlots, PetCollection, PetCosmetics, PetRequest, PetState, RequestKind, SceneEvent, Stats } from './types'
 import { MINIGAME_IDS } from './minigames'
 import type { MinigameId } from './minigames/types'
 
@@ -96,6 +96,18 @@ function normalizeMinigameBest(raw: unknown): Partial<Record<MinigameId, number>
 function normalizeAchievements(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   return [...new Set(raw.filter((x): x is string => typeof x === 'string'))]
+}
+
+/**
+ * Коллекция появилась позже сейва v1: отсутствие или поломка нормализуется
+ * в пустой альбом. Дубликаты схлопываются, мусор отбрасывается — как в
+ * достижениях. Неизвестный каталогу id остаётся: конфиг здесь не виден,
+ * альбом такой предмет просто не покажет.
+ */
+function normalizeCollection(raw: unknown): PetCollection {
+  if (typeof raw !== 'object' || raw === null) return { found: [], claimed: [] }
+  const c = raw as Partial<PetCollection>
+  return { found: normalizeAchievements(c.found), claimed: normalizeAchievements(c.claimed) }
 }
 
 /**
@@ -210,6 +222,8 @@ export function deserialize(raw: string, fallbackAppearance: PetAppearance): Pet
       },
       // уход появился позже сейва v1: отсутствие поля — питомец жив
       ranAwayAt: typeof pet.ranAwayAt === 'number' && pet.ranAwayAt >= 0 ? pet.ranAwayAt : null,
+      // коллекция появилась позже сейва v1: альбом пуст
+      collection: normalizeCollection(pet.collection),
     }
   } catch {
     return null
@@ -347,6 +361,12 @@ export function mergeStates(a: PetState, b: PetState, config: GameConfig): PetSt
     xp: Math.max(caughtNewer.xp, caughtOlder.xp),
     // заработок за всё время тоже только растёт: максимум с любого девайса
     starsEarned: Math.max(caughtNewer.starsEarned, caughtOlder.starsEarned),
+    // коллекция только растёт: объединение альбомов с двух девайсов,
+    // забранные награды наборов — тоже
+    collection: {
+      found: [...new Set([...caughtNewer.collection.found, ...caughtOlder.collection.found])],
+      claimed: [...new Set([...caughtNewer.collection.claimed, ...caughtOlder.collection.claimed])],
+    },
     // достижения копятся: объединение каталогов с двух девайсов
     achievements: [...new Set([...caughtNewer.achievements, ...caughtOlder.achievements])],
     // купленная косметика не сгорает; активные слоты едут со свежим событием

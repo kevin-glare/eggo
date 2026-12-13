@@ -41,6 +41,23 @@ describe('serialize / deserialize', () => {
     expect(deserialize(serialize(pet), TEST_APPEARANCE)?.starsEarned).toBe(40)
   })
 
+  it('старый сейв без коллекции → пустой альбом', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { collection: { found: ['find-shell'], claimed: ['seaside'] } })
+    const data = JSON.parse(serialize(pet)) as { pet: Record<string, unknown> }
+    delete data.pet.collection
+    expect(deserialize(JSON.stringify(data), TEST_APPEARANCE)?.collection).toEqual({ found: [], claimed: [] })
+  })
+
+  it('коллекция: дубликаты схлопываются, не-строки и не-списки отбрасываются', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG)
+    const raw = JSON.parse(serialize(pet)) as { pet: Record<string, unknown> }
+    raw.pet.collection = { found: ['find-shell', 'find-shell', 42, null, 'ufo'], claimed: 'seaside' }
+    // неизвестный каталогу id остаётся: deserialize не знает конфиг, альбом такой предмет просто не покажет
+    expect(deserialize(JSON.stringify(raw), TEST_APPEARANCE)?.collection).toEqual({ found: ['find-shell', 'ufo'], claimed: [] })
+    raw.pet.collection = 'битый'
+    expect(deserialize(JSON.stringify(raw), TEST_APPEARANCE)?.collection).toEqual({ found: [], claimed: [] })
+  })
+
   it('старый сейв без daily → daily: null (день начнётся заново)', () => {
     const pet = hatchedPet(DEFAULT_CONFIG)
     const data = JSON.parse(serialize(pet)) as { pet: Record<string, unknown> }
@@ -235,6 +252,20 @@ describe('mergeStates — слияние состояний одного пит�
     expect(merged.starsEarned).toBe(80)
     expect(merged.stars).toBe(50)
     expect(mergeStates(b, a, DEFAULT_CONFIG).starsEarned).toBe(80)
+  })
+
+  it('коллекция сливается объединением: находки и забранные наборы с двух девайсов не теряются', () => {
+    const base = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 }, { fullness: 70 })
+    // девайс A выкопал ракушку и забрал награду; B за офлайн нашёл жёлудь и ту же ракушку
+    const a = { ...base, lastTickAt: HOUR, lastEventAt: HOUR, collection: { found: ['find-shell'], claimed: ['seaside'] } }
+    const b = { ...base, lastTickAt: HOUR, lastEventAt: 0, collection: { found: ['find-acorn', 'find-shell'], claimed: [] } }
+    const sorted = (state: PetState) => ({
+      found: [...state.collection.found].sort(),
+      claimed: [...state.collection.claimed].sort(),
+    })
+    const expected = { found: ['find-acorn', 'find-shell'], claimed: ['seaside'] }
+    expect(sorted(mergeStates(a, b, DEFAULT_CONFIG))).toEqual(expected)
+    expect(sorted(mergeStates(b, a, DEFAULT_CONFIG))).toEqual(expected)
   })
   it('кормление с одного девайса выживает, хотя другой тикал до более позднего момента', () => {
     // общий момент старта: сытость 70

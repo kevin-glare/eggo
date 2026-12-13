@@ -38,6 +38,21 @@ describe('maybeSpawnEvent', () => {
     expect(maybeSpawnEvent(pet, CFG, NOW, () => 0.5).event?.kind).toBe('butterfly')
   })
 
+  it('находка забирает свою долю розыгрыша, остаток делят поровну обычные виды', () => {
+    const half = { ...CFG, events: { ...CFG.events, findChance: 0.5 } }
+    const pet = hatchedPet(half, { nextEventAt: NOW - 1 })
+    expect(maybeSpawnEvent(pet, half, NOW, () => 0.49).event?.kind).toBe('find')
+    // интервал 0.5..1 делится на три: 0.5–0.66 звёздочка, 0.66–0.83 бабочка, 0.83–1 пузырьки
+    expect(maybeSpawnEvent(pet, half, NOW, () => 0.5).event?.kind).toBe('star')
+    expect(maybeSpawnEvent(pet, half, NOW, () => 0.7).event?.kind).toBe('butterfly')
+    expect(maybeSpawnEvent(pet, half, NOW, () => 0.99).event?.kind).toBe('bubbles')
+  })
+
+  it('пустой каталог — находки не появляются, даже когда вся доля её', () => {
+    const cfg = { ...CFG, events: { ...CFG.events, findChance: 1 }, collection: { ...CFG.collection, items: [] } }
+    expect(maybeSpawnEvent(hatchedPet(cfg, { nextEventAt: NOW - 1 }), cfg, NOW, () => 0).event?.kind).toBe('star')
+  })
+
   it('пауза не вышла — состояние не меняется', () => {
     const pet = hatchedPet(CFG, { nextEventAt: NOW + 60_000 })
     expect(maybeSpawnEvent(pet, CFG, NOW)).toBe(pet)
@@ -95,6 +110,33 @@ describe('claimEvent', () => {
     expect(result.state.stats.cleanliness).toBe(40 + CFG.events.bubblesCleanliness)
   })
 
+  it('находка: разыгранный предмет ложится в альбом, событие поймано', () => {
+    // первый rand — предмет, второй — пауза до следующего события
+    const rolls = [0, 0]
+    const firstId = CFG.collection.items[0]!.id
+    const result = catchOk(withEvent('find'), 'find', () => rolls.shift() ?? 0)
+    expect(result.reward).toEqual({
+      kind: 'find',
+      stars: 0,
+      happiness: 0,
+      cleanliness: 0,
+      find: { id: firstId, duplicate: false, setDone: null },
+    })
+    expect(result.state.collection.found).toEqual([firstId])
+    expect(result.state.event).toBeNull()
+    expect(result.state.nextEventAt).toBe(NOW + CFG.events.gapMinMs)
+  })
+
+  it('повторок находки платит звёздочки, альбом не растёт', () => {
+    const firstId = CFG.collection.items[0]!.id
+    const pet = { ...withEvent('find'), collection: { found: [firstId], claimed: [] } }
+    const result = catchOk(pet, 'find', () => 0)
+    expect(result.reward.stars).toBe(CFG.collection.duplicateStars)
+    expect(result.reward.find?.duplicate).toBe(true)
+    expect(result.state.stars).toBe(CFG.collection.duplicateStars)
+    expect(result.state.collection.found).toEqual([firstId])
+  })
+
   it('тап по другому объекту — отказ', () => {
     const pet = withEvent('star')
     expect(catchFail(pet, 'butterfly')).toBe('no-event')
@@ -117,7 +159,7 @@ describe('claimEvent', () => {
   })
 
   it('виды событий — стабильный каталог', () => {
-    expect(SCENE_EVENT_KINDS).toEqual(['star', 'butterfly', 'bubbles'])
+    expect(SCENE_EVENT_KINDS).toEqual(['star', 'butterfly', 'bubbles', 'find'])
   })
 })
 
@@ -127,6 +169,11 @@ describe('нормализация событий в сейве', () => {
     const back = deserialize(serialize(pet), TEST_APPEARANCE)
     expect(back?.event).toEqual({ kind: 'butterfly', expiresAt: NOW + 5_000 })
     expect(back?.nextEventAt).toBe(NOW)
+  })
+
+  it('находка тоже переживает сериализацию: её вид известен нормализации', () => {
+    const back = deserialize(serialize(withEvent('find', NOW + 5_000)), TEST_APPEARANCE)
+    expect(back?.event).toEqual({ kind: 'find', expiresAt: NOW + 5_000 })
   })
 
   it('старый сейв без полей — событий нет, таймер в нуле', () => {

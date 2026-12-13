@@ -51,13 +51,21 @@ export interface PetRequest {
 }
 
 /** Что появляется на сцене само по себе: тапабельный объект с наградой. */
-export type SceneEventKind = 'star' | 'butterfly' | 'bubbles'
+export type SceneEventKind = 'star' | 'butterfly' | 'bubbles' | 'find'
 
 /** Активное событие на сцене: тапни, чтобы поймать. */
 export interface SceneEvent {
   kind: SceneEventKind
   /** до какого реального момента событие можно поймать (мс, epoch) */
   expiresAt: number
+}
+
+/** Коллекция находок: что выкопано на полянке и у каких наборов забрана награда. */
+export interface PetCollection {
+  /** id найденных предметов из config.collection.items */
+  found: string[]
+  /** id наборов из config.collection.sets, награда за которые уже забрана */
+  claimed: string[]
 }
 
 /** Полное состояние питомца. Все значения — чистые данные, без методов. */
@@ -121,4 +129,6 @@ export interface PetState {
   /** реальный момент, когда питомец ушёл после недели без визита (мс, epoch);
    *  null — питомец живёт у хозяина; у старых сейвов null (нормализуется) */
   ranAwayAt: number | null
+  /** коллекция находок; у старых сейвов пустой альбом (нормализуется) */
+  collection: PetCollection
 }

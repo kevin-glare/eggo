@@ -23,6 +23,18 @@ export interface ShopItemConfig {
   accSlot?: 'head' | 'face' | 'neck'
 }
 
+/** Предмет коллекции: находка, которую выкапывают на полянке. id стабильны —
+ *  входят в сейв и словари i18n. Без набора — редкая находка. */
+export interface FindItemConfig {
+  id: string
+  /** набор, к которому относится предмет */
+  set?: string
+  /** эмодзи плитки */
+  emoji: string
+  /** относительный вес выпадения: у редких ниже */
+  weight: number
+}
+
 export interface GameConfig {
   /** стартовые статы новорождённого (вылупившегося) питомца */
   initialStats: Stats
@@ -89,6 +101,8 @@ export interface GameConfig {
     butterflyHappiness: number
     /** пузырьки: чистоты за поимку */
     bubblesCleanliness: number
+    /** доля событий, которые являются находкой (0..1); остаток делят поровну обычные виды */
+    findChance: number
   }
   /** серия дней: дни, на которых праздник */
   streak: { milestones: number[] }
@@ -114,6 +128,17 @@ export interface GameConfig {
     renamePrice: number
     /** каталог товаров */
     items: ShopItemConfig[]
+  }
+  /** находки и коллекция: плата за повторок, награда за набор и каталог */
+  collection: {
+    /** звёздочек за повторок — предмет уже есть в альбоме */
+    duplicateStars: number
+    /** звёздочек за собранный набор — забирается в альбоме */
+    setStars: number
+    /** наборы: id стабильны — входят в сейв и словари i18n */
+    sets: { id: string }[]
+    /** предметы каталога */
+    items: FindItemConfig[]
   }
   /** уровень дружбы: опыт за заботу и пороги уровней */
   friendship: {
@@ -323,6 +348,9 @@ export const DEFAULT_CONFIG: GameConfig = {
     starStars: 1,
     butterflyHappiness: 3,
     bubblesCleanliness: 10,
+    // находка включается вместе с рисунком на сцене: пока находку нечем
+    // показать, она и не появляется
+    findChance: 0,
   },
   streak: { milestones: [3, 7, 14, 30] },
   // звёздочки: за задания дня, каждый день серии, партии, новые рекорды и
@@ -348,6 +376,27 @@ export const DEFAULT_CONFIG: GameConfig = {
       { id: 'dec-mushroom', kind: 'decor', price: 15, emoji: '🍄', decorSlot: 'meadow' },
       { id: 'dec-house', kind: 'decor', price: 30, emoji: '🏠', decorSlot: 'meadow' },
       { id: 'dec-boat', kind: 'decor', price: 25, emoji: '⛵', decorSlot: 'sea' },
+    ],
+  },
+  // коллекция: три набора по три обычных предмета и три редких вне наборов.
+  // Вес 3 у обычных и 1 у редких даёт редкую находку примерно каждую десятую
+  collection: {
+    duplicateStars: 2,
+    setStars: 10,
+    sets: [{ id: 'seaside' }, { id: 'forest' }, { id: 'sky' }],
+    items: [
+      { id: 'find-shell', set: 'seaside', emoji: '🐚', weight: 3 },
+      { id: 'find-anchor', set: 'seaside', emoji: '⚓', weight: 3 },
+      { id: 'find-rod', set: 'seaside', emoji: '🎣', weight: 3 },
+      { id: 'find-mushroom', set: 'forest', emoji: '🍄', weight: 3 },
+      { id: 'find-acorn', set: 'forest', emoji: '🌰', weight: 3 },
+      { id: 'find-leaf', set: 'forest', emoji: '🍁', weight: 3 },
+      { id: 'find-meteor', set: 'sky', emoji: '☄️', weight: 3 },
+      { id: 'find-saucer', set: 'sky', emoji: '🛸', weight: 3 },
+      { id: 'find-balloon', set: 'sky', emoji: '🎈', weight: 3 },
+      { id: 'find-crystal', emoji: '💎', weight: 1 },
+      { id: 'find-key', emoji: '🗝️', weight: 1 },
+      { id: 'find-star', emoji: '🌠', weight: 1 },
     ],
   },
   // уровень дружбы: ~75 опыта в день заботы; уровни через ~1.5 дня, 4 дня,

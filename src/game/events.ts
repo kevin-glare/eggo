@@ -1,11 +1,12 @@
 import type { GameConfig } from './config'
+import { collectFind, rollFind } from './collection'
 import { earnStars } from './economy'
 import type { PetState, SceneEvent, SceneEventKind } from './types'
 
 /**
  * Случайные события на сцене: раз в несколько минут на полянке что-то
- * появляется — звёздочка, бабочка, пузырьки. Тапни — поймаешь и получишь
- * награду; не тапнул — исчезнет, и через паузу придёт следующее.
+ * появляется — звёздочка, бабочка, пузырьки, находка. Тапни — поймаешь и
+ * получишь награду; не тапнул — исчезнет, и через паузу придёт следующее.
  * Всё чистое: state → new state, без мутаций.
  *
  * События живут в реальном времени (как просьбы): timeScale на них не
@@ -18,7 +19,10 @@ function clampStat(value: number): number {
 }
 
 /** Стабильный каталог событий: входит в сейв и нормализацию. */
-export const SCENE_EVENT_KINDS: SceneEventKind[] = ['star', 'butterfly', 'bubbles']
+export const SCENE_EVENT_KINDS: SceneEventKind[] = ['star', 'butterfly', 'bubbles', 'find']
+
+/** Обычные события: находка забирает свою долю розыгрыша, остаток делят они. */
+const REGULAR_EVENT_KINDS: SceneEventKind[] = ['star', 'butterfly', 'bubbles']
 
 export type ClaimEventReason = 'no-event' | 'not-hatched' | 'sleeping'
 
@@ -28,6 +32,8 @@ export interface EventReward {
   stars: number
   happiness: number
   cleanliness: number
+  /** находка: выкопанный предмет и что он дал; у остальных видов события нет */
+  find?: { id: string; duplicate: boolean; setDone: string | null }
 }
 
 /** Дискриминированный union: у успеха награда обязательна, у отказа — причина. */
@@ -47,6 +53,19 @@ function scheduleNext(state: PetState, config: GameConfig, now: number, rand: ()
 }
 
 /**
+ * Вид нового события: находка забирает свою долю розыгрыша, остаток
+ * интервала делят поровну обычные виды. Один вызов rand на всё.
+ */
+function rollEventKind(config: GameConfig, rand: () => number): SceneEventKind {
+  // без каталога находок находке нечего дать
+  const chance = config.collection.items.length > 0 ? config.events.findChance : 0
+  const roll = rand()
+  if (roll < chance) return 'find'
+  const share = (roll - chance) / (1 - chance)
+  return REGULAR_EVENT_KINDS[Math.floor(share * REGULAR_EVENT_KINDS.length)] ?? 'star'
+}
+
+/**
  * Появление и просрочка событий. Вызывается в тике клиента раз в секунду
  * и при загрузке сейва. В яйце и во сне событий не бывает: спящий пропустит
  * своё окно и увидит событие после пробуждения.
@@ -59,8 +78,7 @@ export function maybeSpawnEvent(state: PetState, config: GameConfig, now: number
     return scheduleNext({ ...state, event: null }, config, now, rand)
   }
   if (state.sleeping || now < state.nextEventAt) return state
-  const kind = SCENE_EVENT_KINDS[Math.floor(rand() * SCENE_EVENT_KINDS.length)] ?? 'star'
-  const event: SceneEvent = { kind, expiresAt: now + config.events.expireMs }
+  const event: SceneEvent = { kind: rollEventKind(config, rand), expiresAt: now + config.events.expireMs }
   return { ...state, event, nextEventAt: now }
 }
 
@@ -76,6 +94,21 @@ export function claimEvent(state: PetState, kind: SceneEventKind, config: GameCo
     return { state, ok: false, reason: 'no-event' }
   }
   const e = config.events
+  if (kind === 'find') {
+    // находка: предмет разыгрывается по весам каталога, повторок — в звёздочки
+    const found = collectFind(state, rollFind(config, rand), config)
+    return {
+      ok: true,
+      reward: {
+        kind,
+        stars: found.duplicate ? config.collection.duplicateStars : 0,
+        happiness: 0,
+        cleanliness: 0,
+        find: { id: found.item.id, duplicate: found.duplicate, setDone: found.setDone },
+      },
+      state: scheduleNext({ ...found.state, event: null }, config, now, rand),
+    }
+  }
   const reward: EventReward =
     kind === 'star'
       ? { kind, stars: e.starStars, happiness: 0, cleanliness: 0 }
