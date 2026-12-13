@@ -43,6 +43,9 @@ Worker + D1 (`worker/`), пуши через бота. Проект учебны
   не в сейве).
 - `App.tsx`, `CreatePetScreen.tsx`, `ActionsBar.tsx`, `StatsBar.tsx`,
   `QuestsBar.tsx` — экран и панели.
+- `ShopCard.tsx` + `ItemPreview.tsx` — карточка товара в магазине и её
+  превью: аксессуар надет на питомца игрока, декор стоит на своей точке
+  сцены (`DECOR_SPOT` в `scene.ts`), блюдо на тарелке.
 - `scene.ts`, `dayCycle.ts`, `dirt.ts`, `petArt.ts` — фон, небо по времени
   суток, грязь сцены, отрисовка питомца.
 - `holidays.ts` + `themes/` — реестр праздничных тем и их арт; новая тема =

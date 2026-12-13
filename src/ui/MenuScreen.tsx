@@ -9,7 +9,9 @@ import type { Mood } from '../game/types'
 import { setLang, useLang, useStrings } from './i18n'
 import InvitePanel from './InvitePanel'
 import HelpPanel from './HelpPanel'
+import ItemPreview from './ItemPreview'
 import PetBadge from './PetBadge'
+import ShopCard from './ShopCard'
 import Toggle from './Toggle'
 import { useDialogFocus } from './useDialogFocus'
 import { isSoundOn, playSound, setSoundOn } from './sound'
@@ -18,6 +20,11 @@ import { hapticTap, hapticWarning, tg } from '../telegram'
 
 /** Иконки черт характера — рядом с подписью в профиле. */
 const TRAIT_ICONS: Record<TraitId, string> = { sweetTooth: '🍭', playful: '🎾', affectionate: '💗' }
+
+/** Ряды помощников в магазине — в этом порядке; ключи как у цен и строк. */
+const SERVICES = ['feed', 'wash', 'sleep', 'vitamin', 'nanny'] as const
+type ShopService = (typeof SERVICES)[number]
+const SERVICE_EMOJI: Record<ShopService, string> = { feed: '🍽', wash: '🧼', sleep: '🌙', vitamin: '💊', nanny: '🧑‍🍼' }
 
 /** Подэкраны меню: корень с рядами и карточки-объяснения поверх главного экрана. */
 export type MenuView = 'root' | 'invite' | 'help' | 'achievements' | 'shop'
@@ -180,7 +187,12 @@ export default function MenuScreen({
     const res = onVitamin()
     if (res.ok) playSound('win')
     else hapticWarning()
-    setShopNoticeFlash(res.ok ? str.shopBought(str.svcVitamin) : res.reason === 'healthy' ? str.serviceHealthy : str.shopNoStars)
+    setShopNoticeFlash(res.ok ? str.shopBought(str.svc.vitamin.title) : res.reason === 'healthy' ? str.serviceHealthy : str.shopNoStars)
+  }
+
+  const buyService = (id: ShopService) => {
+    if (id === 'vitamin') buyVitaminRow()
+    else buyServiceRow(id, str.svc[id].title)
   }
 
   /** Сколько часов осталось у пропуска сервиса; null — не активен. */
@@ -188,6 +200,9 @@ export default function MenuScreen({
     const ms = until - Date.now()
     return ms > 0 ? Math.ceil(ms / 3_600_000) : null
   }
+  /** До какого момента работает помощник; null — у витамина и няни нет своего поля. */
+  const serviceUntil = (id: ShopService): number | null =>
+    id === 'feed' ? pet.services.feedUntil : id === 'wash' ? pet.services.washUntil : id === 'sleep' ? pet.services.sleepUntil : null
   // звук: локальная настройка устройства, как язык
   const [soundOn, setSoundOnState] = useState(isSoundOn())
   const panelRef = useRef<HTMLElement>(null)
@@ -427,9 +442,9 @@ export default function MenuScreen({
                     return (
                       <div key={kind}>
                         <p className="menu-section">{section}</p>
-                        <div className="shop-rows">
+                        <div className="shop-grid">
                           {items.map((it) => {
-                            const title = str.shopItem[it.id]?.title ?? it.id
+                            const card = str.shopItem[it.id]
                             const active = it.kind === 'dish' && pet.dish === it.id
                             const worn = it.kind === 'accessory' && it.accSlot !== undefined && pet.cosmetics.accessories[it.accSlot] === it.id
                             const decorOn =
@@ -438,17 +453,21 @@ export default function MenuScreen({
                               pet.cosmetics.decor[it.decorSlot] === it.id
                             const owned = it.kind !== 'dish' && pet.cosmetics.owned.includes(it.id)
                             return (
-                              <div key={it.id} className="shop-row">
-                                <span className="shop-row-emoji" aria-hidden="true">
-                                  {it.emoji}
-                                </span>
-                                <span className="shop-row-title">{title}</span>
+                              <ShopCard
+                                key={it.id}
+                                art={<ItemPreview item={it} stage={pet.stage} appearance={pet.appearance} />}
+                                title={card?.title ?? it.id}
+                                desc={it.kind === 'dish' ? str.dishBonus(it.bonusPerFood ?? 0) : (card?.desc ?? '')}
+                                owned={owned}
+                                ownedLabel={str.shopOwned}
+                                on={active || worn || decorOn}
+                              >
                                 {active ? (
                                   <span className="mg-chip">{str.shopActive}</span>
                                 ) : owned ? (
                                   <button
                                     type="button"
-                                    className="shop-buy ghost"
+                                    className={worn || decorOn ? 'shop-buy ghost' : 'shop-buy'}
                                     onClick={tap(() => onActivate(it.id))}
                                   >
                                     {worn || decorOn ? str.remove : str.wear}
@@ -458,7 +477,7 @@ export default function MenuScreen({
                                     ⭐ {it.price}
                                   </button>
                                 )}
-                              </div>
+                              </ShopCard>
                             )
                           })}
                         </div>
@@ -466,49 +485,32 @@ export default function MenuScreen({
                     )
                   })}
                   <p className="menu-section">{str.shopServices}</p>
-                  <div className="shop-rows">
-                    {(
-                      [
-                        { id: 'feed' as const, emoji: '🍽', title: str.svcFeed, price: servicePrices.feed, until: pet.services.feedUntil },
-                        { id: 'wash' as const, emoji: '🧼', title: str.svcWash, price: servicePrices.wash, until: pet.services.washUntil },
-                        { id: 'sleep' as const, emoji: '🌙', title: str.svcSleep, price: servicePrices.sleep, until: pet.services.sleepUntil },
-                      ]
-                    ).map((svc) => {
-                      const left = serviceLeftHours(svc.until)
+                  <div className="shop-grid">
+                    {SERVICES.map((id) => {
+                      const until = serviceUntil(id)
+                      const left = until === null ? null : serviceLeftHours(until)
                       return (
-                        <div key={svc.id} className="shop-row">
-                          <span className="shop-row-emoji" aria-hidden="true">
-                            {svc.emoji}
-                          </span>
-                          <span className="shop-row-title">{svc.title}</span>
+                        <ShopCard
+                          key={id}
+                          art={
+                            <span className="shop-card-emoji" aria-hidden="true">
+                              {SERVICE_EMOJI[id]}
+                            </span>
+                          }
+                          title={str.svc[id].title}
+                          desc={str.svc[id].desc}
+                          ownedLabel={str.shopOwned}
+                        >
                           {left !== null ? (
                             <span className="mg-chip">{str.serviceLeft(left)}</span>
                           ) : (
-                            <button type="button" className="shop-buy" onClick={tap(() => buyServiceRow(svc.id, svc.title))}>
-                              ⭐ {svc.price}
+                            <button type="button" className="shop-buy" onClick={tap(() => buyService(id))}>
+                              ⭐ {servicePrices[id]}
                             </button>
                           )}
-                        </div>
+                        </ShopCard>
                       )
                     })}
-                    <div className="shop-row">
-                      <span className="shop-row-emoji" aria-hidden="true">
-                        💊
-                      </span>
-                      <span className="shop-row-title">{str.svcVitamin}</span>
-                      <button type="button" className="shop-buy" onClick={tap(buyVitaminRow)}>
-                        ⭐ {servicePrices.vitamin}
-                      </button>
-                    </div>
-                    <div className="shop-row">
-                      <span className="shop-row-emoji" aria-hidden="true">
-                        🧑‍🍼
-                      </span>
-                      <span className="shop-row-title">{str.svcNanny}</span>
-                      <button type="button" className="shop-buy" onClick={tap(() => buyServiceRow('nanny', str.svcNanny))}>
-                        ⭐ {servicePrices.nanny}
-                      </button>
-                    </div>
                   </div>
                   <p className="menu-section">{str.shopNameSection}</p>
                   <div className="shop-row">

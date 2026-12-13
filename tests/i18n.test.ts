@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_CONFIG } from '../src/game/config'
 import { detectLang } from '../src/ui/i18n'
 import { en } from '../src/ui/strings/en'
 import { ru } from '../src/ui/strings/ru'
@@ -45,5 +46,50 @@ describe('detectLang — язык по локали устройства', () =>
     expect(detectLang(null)).toBe('en')
     expect(detectLang(undefined)).toBe('en')
     expect(detectLang('')).toBe('en')
+  })
+})
+
+describe('магазин — у каждой карточки есть текст в обоих словарях', () => {
+  // tsc не ловит пропуски: shopItem объявлен как Record<string, …>
+  const dictionaries: [string, typeof ru][] = [
+    ['ru', ru],
+    ['en', en],
+  ]
+
+  it('id товаров уникальны: по ним ключуются сейвы, слоты и словари', () => {
+    const ids = DEFAULT_CONFIG.shop.items.map((it) => it.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('у аксессуара и декора есть название и описание', () => {
+    for (const [lang, str] of dictionaries) {
+      for (const item of DEFAULT_CONFIG.shop.items) {
+        if (item.kind === 'dish') continue
+        const where = `${lang} ${item.id}`
+        expect(str.shopItem[item.id]?.title, where).toBeTruthy()
+        expect(str.shopItem[item.id]?.desc, where).toBeTruthy()
+      }
+    }
+  })
+
+  it('у блюда есть название, а описание собирает бонус из конфига', () => {
+    for (const [lang, str] of dictionaries) {
+      for (const item of DEFAULT_CONFIG.shop.items) {
+        if (item.kind !== 'dish') continue
+        const where = `${lang} ${item.id}`
+        expect(item.bonusPerFood, where).toBeGreaterThan(0)
+        expect(str.shopItem[item.id]?.title, where).toBeTruthy()
+        expect(str.dishBonus(item.bonusPerFood ?? 0), where).toContain(`+${item.bonusPerFood}`)
+      }
+    }
+  })
+
+  it('у каждого помощника есть название и описание', () => {
+    for (const [lang, str] of dictionaries) {
+      for (const [id, svc] of Object.entries(str.svc)) {
+        expect(svc.title, `${lang} ${id}`).toBeTruthy()
+        expect(svc.desc, `${lang} ${id}`).toBeTruthy()
+      }
+    }
   })
 })
