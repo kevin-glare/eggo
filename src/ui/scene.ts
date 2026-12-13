@@ -1,5 +1,5 @@
 import type { SceneEventKind } from '../game/types'
-import type { DayPalette, RGB } from './dayCycle'
+import { type DayPalette, type RGB, sampleDayCycle } from './dayCycle'
 import { GROUND_Y } from './petArt'
 
 /**
@@ -990,5 +990,97 @@ function drawEventBubbles(ctx: CanvasRenderingContext2D, x: number, y: number, n
     ctx.arc(x + dx - r * 0.3, y + dy + bob - r * 0.3, r * 0.22, 0, Math.PI * 2)
     ctx.fill()
   }
+  ctx.restore()
+}
+
+/* ---------- превью декора в магазине ---------- */
+
+/** Одна фигура декора в произвольной точке (в единицах сцены): x — центр
+ * предмета, baseY — точка опоры (земля для луга, ватерлиния для моря).
+ * Превью в магазине рисует предмет крупно, вне привязки к слоту сцены. */
+export function drawDecorItem(ctx: CanvasRenderingContext2D, id: string, x: number, baseY: number, now: number): void {
+  switch (id.replace(/^dec-/, '')) {
+    case 'flower':
+      drawFlowerDecor(ctx, x, baseY, now)
+      break
+    case 'mushroom':
+      drawMushroomDecor(ctx, x, baseY)
+      break
+    case 'house':
+      drawHouseDecor(ctx, x, baseY, now)
+      break
+    case 'tree':
+      drawTreeDecor(ctx, x, baseY, now)
+      break
+    case 'boat':
+      drawBoatDecor(ctx, x, baseY, now)
+      break
+    case 'whale':
+      drawWhaleDecor(ctx, x, baseY, now)
+      break
+  }
+}
+
+/** Сцена-подложка превью: всегда полдень и ухоженный луг — как в игре днём. */
+const PREVIEW_SKY = sampleDayCycle(12)
+
+/** Масштаб фигуры и её точка опоры в карточке (доля высоты карточки). */
+const PREVIEW_FIGURES: Record<string, { scale: number; ground: number }> = {
+  'dec-flower': { scale: 1.45, ground: 0.8 },
+  'dec-mushroom': { scale: 1.4, ground: 0.8 },
+  'dec-house': { scale: 1.15, ground: 0.8 },
+  'dec-tree': { scale: 0.78, ground: 0.86 },
+  'dec-boat': { scale: 1.3, ground: 0.62 },
+  'dec-whale': { scale: 1.5, ground: 0.66 },
+}
+
+/**
+ * Превью декора для карточки магазина: чистая мини-сцена — полдень, внизу
+ * полоса луга или моря — и крупная фигура по центру. Кадр живой сцены в
+ * маленькой карточке читался плохо: горизонт резал карточку, предмет тонул
+ * в небе. Фигура та же, что стоит на сцене (drawDecorItem).
+ */
+export function drawDecorPreview(ctx: CanvasRenderingContext2D, w: number, h: number, id: string, now: number): void {
+  const sea = id === 'dec-boat' || id === 'dec-whale'
+  const seaTop = h * 0.52
+  const groundY = h * 0.78
+  // небо — тем же полуденным цветом, что в живой сцене
+  let g = ctx.createLinearGradient(0, 0, 0, sea ? seaTop : groundY)
+  g.addColorStop(0, rgba(PREVIEW_SKY.skyMid, 1))
+  g.addColorStop(1, rgba(PREVIEW_SKY.skyBot, 1))
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, w, sea ? seaTop : groundY)
+  if (sea) {
+    g = ctx.createLinearGradient(0, seaTop, 0, h)
+    g.addColorStop(0, rgba(lightenRGB(PREVIEW_SKY.sea, 0.3), 1))
+    g.addColorStop(1, rgba(PREVIEW_SKY.sea, 1))
+    ctx.fillStyle = g
+    ctx.fillRect(0, seaTop, w, h - seaTop)
+    // блики на воде — пара светлых чёрточек, как у горизонта в живой сцене
+    const glints: [number, number, number][] = [
+      [-w * 0.22, 5, 14],
+      [w * 0.16, 12, 18],
+    ]
+    ctx.strokeStyle = rgba(lightenRGB(PREVIEW_SKY.sea, 0.55), 0.8)
+    ctx.lineWidth = 1.5
+    for (const [dx, dy, wl] of glints) {
+      ctx.beginPath()
+      ctx.moveTo(w / 2 + dx - wl / 2, seaTop + dy)
+      ctx.lineTo(w / 2 + dx + wl / 2, seaTop + dy)
+      ctx.stroke()
+    }
+  } else {
+    g = ctx.createLinearGradient(0, groundY, 0, h)
+    g.addColorStop(0, rgba(lightenRGB(PREVIEW_SKY.meadow, 0.14), 1))
+    g.addColorStop(1, rgba(darkenRGB(PREVIEW_SKY.meadow, 0.22), 1))
+    ctx.fillStyle = g
+    ctx.fillRect(0, groundY, w, h - groundY)
+  }
+  const fig = PREVIEW_FIGURES[id] ?? { scale: 1.2, ground: 0.8 }
+  ctx.save()
+  ctx.translate(w / 2, h * fig.ground)
+  ctx.scale(fig.scale, fig.scale)
+  ctx.strokeStyle = DECOR_INK
+  drawDecorItem(ctx, id, 0, 0, now)
   ctx.restore()
 }

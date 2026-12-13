@@ -2,9 +2,8 @@ import { useEffect, useRef } from 'react'
 import type { PetAppearance } from '../game/appearance'
 import type { ShopItemConfig } from '../game/config'
 import type { Stage } from '../game/types'
-import { sampleDayCycle } from './dayCycle'
-import { createVisualState, drawPet, GROUND_Y, petBodyHeight, SCENE_H, SCENE_W } from './petArt'
-import { DECOR_SPOT, drawDecor, drawScene } from './scene'
+import { createVisualState, drawPet, GROUND_Y, petBodyHeight, SCENE_W } from './petArt'
+import { drawDecorPreview } from './scene'
 
 interface ItemPreviewProps {
   item: ShopItemConfig
@@ -32,32 +31,6 @@ const MANNEQUIN: PetAppearance = {
 
 /** Момент кадра: блик короны в самой яркой фазе, кисточки шарфа отведены. */
 const PREVIEW_MS = 650
-
-/** Сцена в превью всегда дневная и ухоженная — товар виден при любом времени игры. */
-const PREVIEW_SKY = sampleDayCycle(12)
-const PREVIEW_MOOD = { energy: 1, warm: 0.3, neglect: 0 }
-
-/** Какой участок сцены показать вокруг слота декора (в единицах сцены, 4:3):
- *  луг кадрируем от земли вверх, море — вокруг ватерлинии. */
-const DECOR_VIEW = {
-  meadow: { cx: SCENE_W * DECOR_SPOT.meadow.x, bottom: DECOR_SPOT.meadow.y + 12 },
-  sea: { cx: SCENE_W * DECOR_SPOT.sea.x, cy: SCENE_H * DECOR_SPOT.sea.y - 8 },
-} as const
-
-/** Ширина кадра: высоким предметам отступаем больше, иначе не влезает верх. */
-function decorViewWidth(id: string): number {
-  return id === 'dec-tree' ? 176 : 140
-}
-
-let sceneBuffer: HTMLCanvasElement | null = null
-function getSceneBuffer(): HTMLCanvasElement {
-  if (!sceneBuffer) {
-    sceneBuffer = document.createElement('canvas')
-    sceneBuffer.width = SCENE_W
-    sceneBuffer.height = SCENE_H
-  }
-  return sceneBuffer
-}
 
 /**
  * Превью товара для карточки магазина — тот же арт, что в игре: аксессуар
@@ -88,24 +61,13 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
     }
 
     if (item.kind === 'decor') {
-      const atSea = item.decorSlot === 'sea'
-      const buf = getSceneBuffer()
-      const bctx = buf.getContext('2d')
-      if (!bctx) return
-      bctx.setTransform(1, 0, 0, 1, 0, 0)
-      drawScene(bctx, SCENE_W, SCENE_H, PREVIEW_MOOD, 0, PREVIEW_SKY)
-      drawDecor(bctx, SCENE_W, SCENE_H, atSea ? { meadow: null, sea: item.id } : { meadow: item.id, sea: null }, PREVIEW_MS)
-      const vw = decorViewWidth(item.id)
-      const vh = (vw * H) / W
-      // луг: кадр от земли вверх; море: ватерлиния в середине кадра
-      const { cx, sy } = atSea
-        ? { cx: DECOR_VIEW.sea.cx, sy: DECOR_VIEW.sea.cy - vh / 2 }
-        : { cx: DECOR_VIEW.meadow.cx, sy: DECOR_VIEW.meadow.bottom - vh }
-      ctx.drawImage(buf, cx - vw / 2, sy, vw, vh, 0, 0, W, H)
+      // мини-сцена с крупным предметом — см. drawDecorPreview в scene.ts
+      drawDecorPreview(ctx, W, H, item.id, PREVIEW_MS)
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
       return
     }
 
-    // блюдо на тарелке
+    // блюдо на тарелке: эмодзи стоит в центре блюда, а не парит
     ctx.fillStyle = 'rgba(12, 6, 24, 0.28)'
     ctx.beginPath()
     ctx.ellipse(W / 2, H - 24, 50, 9, 0, 0, Math.PI * 2)
@@ -121,10 +83,10 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
     ctx.beginPath()
     ctx.ellipse(W / 2, H - 28, 38, 13, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.font = '56px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
+    ctx.font = '44px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(item.emoji, W / 2, H / 2 - 4)
+    ctx.fillText(item.emoji, W / 2, H - 32)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
   }, [item, stage, appearance])
   return <canvas ref={ref} width={W * 2} height={H * 2} aria-hidden="true" />
