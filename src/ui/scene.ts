@@ -1032,13 +1032,14 @@ const DECOR_BOUNDS: Record<string, { w: number; h: number }> = {
   'dec-whale': { w: 92, h: 48 },
 }
 
-/** Иконка декора для плитки магазина: предмет вписан в квадрат size,
- * точка опоры у нижнего края. Фон и подсветку даёт плитка (CSS). */
-export function drawDecorIcon(ctx: CanvasRenderingContext2D, size: number, id: string, now: number): void {
+/** Иконка декора для карточки магазина: предмет вписан в поле w×h,
+ * точка опоры у нижнего края. Поле и подсветку даёт плитка (CSS или
+ * цветной фон превью). */
+export function drawDecorIcon(ctx: CanvasRenderingContext2D, w: number, h: number, id: string, now: number): void {
   const b = DECOR_BOUNDS[id] ?? { w: 60, h: 60 }
-  const s = Math.min((size - 10) / b.h, (size - 8) / b.w)
+  const s = Math.min((h - 10) / b.h, (w - 8) / b.w)
   ctx.save()
-  ctx.translate(size / 2, size * 0.9)
+  ctx.translate(w / 2, h * 0.9)
   ctx.scale(s, s)
   ctx.strokeStyle = DECOR_INK
   drawDecorItem(ctx, id, 0, 0, now)

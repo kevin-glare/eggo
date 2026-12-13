@@ -228,11 +228,11 @@ export const FOOD_BOUNDS: Record<string, { w: number; h: number }> = {
 }
 
 /**
- * Иконка блюда для плитки магазина: вписана в квадрат size, точка опоры
- * у нижнего края; фон и подсветку даёт плитка (CSS). Неизвестное блюдо
- * рисуется кружком-заглушкой — каталог и арт не обязаны совпадать.
+ * Иконка блюда для карточки магазина: вписана в поле w×h, точка опоры у
+ * нижнего края; фон и подсветку даёт плитка. Неизвестное блюдо рисуется
+ * кружком-заглушкой — каталог и арт не обязаны совпадать.
  */
-export function drawFoodIcon(ctx: CanvasRenderingContext2D, size: number, id: string): void {
+export function drawFoodIcon(ctx: CanvasRenderingContext2D, w: number, h: number, id: string): void {
   const draw: Record<string, (ctx: CanvasRenderingContext2D) => void> = {
     'dish-cake': drawCakeIcon,
     'dish-icecream': drawIcecreamIcon,
@@ -240,9 +240,9 @@ export function drawFoodIcon(ctx: CanvasRenderingContext2D, size: number, id: st
     'dish-feast': drawFeastIcon,
   }
   const b = FOOD_BOUNDS[id] ?? { w: 40, h: 40 }
-  const s = Math.min((size - 14) / b.h, (size - 10) / b.w)
+  const s = Math.min((h - 14) / b.h, (w - 10) / b.w)
   ctx.save()
-  ctx.translate(size / 2, size * 0.88)
+  ctx.translate(w / 2, h * 0.88)
   ctx.scale(s, s)
   ;(draw[id] ?? drawFallbackIcon)(ctx)
   ctx.restore()
