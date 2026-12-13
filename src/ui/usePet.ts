@@ -25,13 +25,7 @@ import { convertStreakStars, friendshipDay, missYou, touchStreak } from '../game
 import { catchUp, deserialize, mergeRemoteSave, serialize, settleStartSync } from '../game/storage'
 import type { PetState, SceneEventKind } from '../game/types'
 import type { MinigameId, MinigameOutcome } from '../game/minigames/types'
-import {
-  applyMinigameBonus,
-  earnPartyStars,
-  minigameBonus,
-  partyCounts,
-  recordMinigameScore,
-} from '../game/minigames/reward'
+import { applyMinigameOutcome } from '../game/minigames/reward'
 import { feedCatch } from '../game/actions'
 import { updateRequest } from '../game/requests'
 import { claimEvent, maybeSpawnEvent } from '../game/events'
@@ -511,36 +505,18 @@ useEffect(() => {
       const base = playPet()
       const current = base?.state ?? petRef.current
       if (current === null) return { isRecord: false, bonus: 0, stars: 0, counted: false }
-      const rec = recordMinigameScore(current, id, outcome.score, config)
-      // игра дня: рекорд платит двойной бонус
-      const isDailyGame = dayGame(dayKey(Date.now())) === id
-      const bonus = minigameBonus(rec.isRecord, isDailyGame, config)
-      let next = rec.state
-      if (bonus > 0) next = applyMinigameBonus(next, bonus)
-      // партия, шедшая достаточно долго (config.shop.playMinMs), платит сама;
-      // короткая — только рекордом
-      const counted = partyCounts(outcome.durationMs, config)
-      if (counted) {
-        // партия в игру дня отмечается в задании «сыграть в игру дня»
-        if (isDailyGame) next = recordQuest(next, 'gameOfDay', config, Date.now())
-        // звёздочка за сыгранную партию (config.shop.playStars)
-        next = earnPartyStars(next, outcome.durationMs, config)
-        // партия — тоже забота: опыт дружбы сверху действия play
-        next = addXp(next, config.friendship.xpPerMinigame)
-        // партия растит Непоседу; раскрывшаяся черта радует сильнее
-        next = countTrait(next, 'playful')
-        next = applyTraitHappiness(next, traitHappinessBonus(next, 'playful', config))
-      }
-      const stars = rec.stars + (counted ? config.shop.playStars : 0)
-      if (next !== current) {
-        setPet({ ...next, lastEventAt: Date.now() })
+      // рекорд — всегда; звёздочка, опыт, «Непоседа» и задание игры дня — только сыгранной партией
+      const nowMs = Date.now()
+      const rec = applyMinigameOutcome(current, id, outcome, config, dayGame(dayKey(nowMs)) === id, nowMs)
+      if (rec.state !== current) {
+        setPet({ ...rec.state, lastEventAt: nowMs })
         forceSyncRef.current = true
       }
       if (rec.isRecord) {
         setNotice(str.mgRecordToast(outcome.score))
         setCelebrate((n) => n + 1)
       }
-      return { isRecord: rec.isRecord, bonus, stars, counted }
+      return { isRecord: rec.isRecord, bonus: rec.bonus, stars: rec.stars, counted: rec.counted }
     },
     [config, playPet, str],
   )

@@ -188,6 +188,7 @@ export const ru = {
   mgBonus: (n: number) => `Эгго в восторге: +${n} к счастью`,
   mgStars: (n: number) => `⭐ +${n} за партию`,
   mgTooShort: (sec: number) => `Партия короче ${sec} с — звёздочка за неё не начислена. Продержись дольше!`,
+  mgRecordStars: (n: number) => `⭐ +${n} за рекорд`,
   mgGameOver: 'Игра окончена',
   mgRecordToast: (n: number) => `🏆 Новый рекорд: ${n}!`,
   mgTime: (s: number) => `${s} с`,

@@ -184,7 +184,7 @@ export default {
           const test = await sendBotMessage(
             env.BOT_TOKEN,
             auth.user.id,
-            '🔔 Уведомления включены: напишу, если питомец в беде, вырастет или заскучает.',
+            '🔔 Уведомления включены: напишу, если питомец в беде, вырастет или заскучает, и вечером напомню про награду дня.',
           )
           if (test === 'blocked') {
             await setPushEnabled(env.DB, auth.user.id, false, nowMs)

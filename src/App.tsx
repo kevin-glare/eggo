@@ -158,19 +158,34 @@ export default function App() {
     showNotice(str.requestHint)
   }, [pet?.request?.kind, pet?.request?.expiresAt, showNotice])
 
-  // цена болезни должна самообъясняться: тост, пока игрок ни разу не вылечил питомца после подсказки
-  const sickHintShownRef = useRef(false)
+  // цена болезни должна самообъясняться: тост, пока игрок ни разу не вылечил питомца
+  // после подсказки. Идёт только в свободный слот тоста — стартовое «скучал» приходит
+  // позже, после синка, и перебило бы её; перебитая подсказка вернётся, а прочитанной
+  // считается провисевшая до конца
+  const sickHintRef = useRef<{ pet: number; seen: boolean } | null>(null)
+  const prevNoticeRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (sickHintRef.current !== null && prevNoticeRef.current === str.sickHint && notice === null) {
+      sickHintRef.current.seen = true
+    }
+    prevNoticeRef.current = notice
+  }, [notice, str.sickHint])
   useEffect(() => {
     if (pet === null) return
-    if (pet.sick) {
-      if (sickHintShownRef.current || isSickHintDone()) return
-      sickHintShownRef.current = true
-      showNotice(str.sickHint)
-    } else if (sickHintShownRef.current) {
-      sickHintShownRef.current = false
-      markSickHintDone()
+    let hint = sickHintRef.current
+    if (hint === null || hint.pet !== pet.createdAt) {
+      // каждому питомцу — своя подсказка
+      if (!pet.sick) return
+      hint = sickHintRef.current = { pet: pet.createdAt, seen: false }
     }
-  }, [pet?.sick, showNotice])
+    if (pet.sick) {
+      if (!hint.seen && !isSickHintDone() && notice === null) showNotice(str.sickHint)
+      return
+    }
+    // вылечили питомца, которому подсказку показали, — она своё отработало
+    if (hint.seen) markSickHintDone()
+    sickHintRef.current = null
+  }, [pet, notice, showNotice, str.sickHint])
 
   // карточка «что нового»: один раз, когда появился названный питомец
   const [whatsNewShown, setWhatsNewShown] = useState(false)

@@ -165,7 +165,9 @@ export default function MinigameOverlay({
             ) : best !== null ? (
               <p className="mg-note">{str.mgBest(best)}</p>
             ) : null}
-            {result.stars > 0 && <p className="mg-note">{str.mgStars(result.stars)}</p>}
+            {result.stars > 0 && (
+              <p className="mg-note">{result.counted ? str.mgStars(result.stars) : str.mgRecordStars(result.stars)}</p>
+            )}
             {!result.counted && <p className="mg-note">{str.mgTooShort(Math.ceil(config.shop.playMinMs / 1000))}</p>}
             {result.bonus > 0 && <p className="mg-note">{str.mgBonus(result.bonus)}</p>}
             <p className="mg-note">{str.mgGameOver}</p>

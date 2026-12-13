@@ -86,10 +86,14 @@ describe('pendingNotifications — «награда дня»', () => {
     expect(reminder(withDaily([0, 0, 0]), EVENING, NOW - MINUTE)).toBeNull()
   })
 
-  it('не чаще раза в сутки', () => {
+  it('не чаще одного за вечер: пауза больше окна и меньше суток', () => {
     const pet = withDaily([0, 0, 0])
-    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - 23 * HOUR })).toBeNull()
-    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - DAY })).not.toBeNull()
+    const cooldown = config.notifications.dailyReminderCooldownMs
+    // крон дрогнул раньше суток — напоминание всё равно уходит первым слотом вечера
+    expect(cooldown).toBeLessThan(DAY)
+    expect(cooldown).toBeGreaterThan((config.notifications.quietHours.from - EVENING) * HOUR)
+    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - cooldown + MINUTE })).toBeNull()
+    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - cooldown })).not.toBeNull()
   })
 
   it('выключено: null в конфиге', () => {

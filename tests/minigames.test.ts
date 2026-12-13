@@ -10,7 +10,8 @@ import {
   type MemoryState,
 } from '../src/game/minigames/memory'
 import { AVAILABLE_MINIGAMES, MINIGAME_IDS, pickMinigame } from '../src/game/minigames'
-import { applyMinigameBonus, earnPartyStars, minigameBonus, recordMinigameScore } from '../src/game/minigames/reward'
+import { applyMinigameBonus, applyMinigameOutcome, earnPartyStars, minigameBonus, recordMinigameScore } from '../src/game/minigames/reward'
+import { dayKey } from '../src/game/quests'
 import { createFlappy, stepFlappy } from '../src/game/minigames/flappy'
 import { createRunner, stepRunner } from '../src/game/minigames/runner'
 import { createSnake, stepSnake } from '../src/game/minigames/snake'
@@ -221,8 +222,8 @@ describe('награды мини-игр', () => {
 
   it('playMinMs: 0 — платит даже мгновенная партия', () => {
     const pet = hatchedPet(config)
-    const any: GameConfig = { ...config, shop: { ...config.shop, playMinMs: 0 } }
-    expect(earnPartyStars(pet, 0, any).stars).toBe(pet.stars + config.shop.playStars)
+    const noMinimum: GameConfig = { ...config, shop: { ...config.shop, playMinMs: 0 } }
+    expect(earnPartyStars(pet, 0, noMinimum).stars).toBe(pet.stars + config.shop.playStars)
   })
 
   it('playStars: 0 — состояние возвращается как есть', () => {
@@ -245,12 +246,15 @@ describe('порог партии — config.shop.playMinMs', () => {
     return t
   }
 
-  it('партия без единого действия короче порога: иначе мгновенные поражения фармят звёздочки', () => {
+  it('игры на реакцию: партия без единого действия короче порога, иначе мгновенные поражения фармят звёздочки', () => {
+    // «Пузыри» и «Память» порогом не накрыты: они кончаются таймером (38–72 с и 60 с),
+    // и партия без ввода там всегда считается сыгранной
     const rng = mulberry32(7)
     const m = config.minigames
     let flappy = createFlappy(m.flappy, BIG)
     let runner = createRunner(m.runner, BIG)
-    let snake = createSnake(m.snake, { cols: 16, rows: 35 }, rng)
+    // сетка шире телефонной (клетка 40 px на широком окне): чем она больше, тем дольше идёт партия без ввода
+    let snake = createSnake(m.snake, { cols: 32, rows: 60 }, rng)
     const idle = {
       flappy: idleMs((dt) => (flappy = stepFlappy(flappy, dt, m.flappy, rng))),
       runner: idleMs((dt) => (runner = stepRunner(runner, dt, m.runner, rng))),
@@ -259,5 +263,45 @@ describe('порог партии — config.shop.playMinMs', () => {
     for (const [game, ms] of Object.entries(idle)) {
       expect(ms, game).toBeLessThan(config.shop.playMinMs)
     }
+  })
+})
+
+describe('итог партии — applyMinigameOutcome', () => {
+  const config = DEFAULT_CONFIG
+  const LONG = config.shop.playMinMs
+  const NOW = Date.UTC(2026, 0, 5, 12)
+  /** Задания сегодняшнего дня; в наборе — «сыграть в игру дня». */
+  const petToday = () =>
+    hatchedPet(config, { daily: { day: dayKey(NOW), quests: ['gameOfDay', 'feed'], progress: [0, 0], claimed: false } })
+
+  it('сыгранная партия: звёздочка, опыт дружбы, «Непоседа», а в игре дня — ещё и задание', () => {
+    const pet = petToday()
+    const res = applyMinigameOutcome(pet, 'memory', { score: 0, durationMs: LONG }, config, true, NOW)
+    expect(res.counted).toBe(true)
+    expect(res.stars).toBe(config.shop.playStars)
+    expect(res.state.stars).toBe(pet.stars + config.shop.playStars)
+    expect(res.state.xp).toBe(pet.xp + config.friendship.xpPerMinigame)
+    expect(res.state.character.gamesPlayed).toBe(pet.character.gamesPlayed + 1)
+    expect(res.state.daily?.progress).toEqual([1, 0])
+  })
+
+  it('не игра дня — задание игры дня не отмечается', () => {
+    const res = applyMinigameOutcome(petToday(), 'memory', { score: 0, durationMs: LONG }, config, false, NOW)
+    expect(res.state.daily?.progress).toEqual([0, 0])
+  })
+
+  it('короткая партия платит только рекордом: без звёздочки, опыта, черты и задания', () => {
+    const pet = petToday()
+    const short = applyMinigameOutcome(pet, 'memory', { score: 0, durationMs: LONG - 1 }, config, true, NOW)
+    expect(short).toMatchObject({ counted: false, isRecord: false, stars: 0, bonus: 0 })
+    expect(short.state).toBe(pet)
+    // рекорд в короткой партии — всё равно рекорд
+    const record = applyMinigameOutcome(pet, 'memory', { score: 50, durationMs: 0 }, config, true, NOW)
+    expect(record.isRecord).toBe(true)
+    expect(record.stars).toBe(config.shop.recordStars)
+    expect(record.state.minigameBest.memory).toBe(50)
+    expect(record.state.xp).toBe(pet.xp)
+    expect(record.state.character.gamesPlayed).toBe(pet.character.gamesPlayed)
+    expect(record.state.daily?.progress).toEqual([0, 0])
   })
 })

@@ -190,7 +190,6 @@ export function deserialize(raw: string, fallbackAppearance: PetAppearance): Pet
       minigameBest: normalizeMinigameBest(pet.minigameBest),
       // перекорм появился позже сейва v1: отсутствие — питомец не объедался
       overfedUntil: typeof pet.overfedUntil === 'number' && pet.overfedUntil >= 0 ? pet.overfedUntil : 0,
-      // звёздочки появились позже сейва v1: отсутствие — кошелёк пуст
       stars,
       starsEarned: Math.max(starsEarnedRaw, stars),
       // опыт дружбы появился позже сейва v1: отсутствие — всё ещё знакомые
