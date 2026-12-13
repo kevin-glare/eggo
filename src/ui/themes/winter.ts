@@ -48,13 +48,13 @@ const FLAKES: Flake[] = [
     к низу и режет бока (object-fit: cover), поэтому держимся полосы
     x ≈ 0.23–0.77 — она видна на любом экране, от широкого до высокого. */
 const DRIFTS = [
-  { x: 0.24, y: 0.9, r: 22 },
+  { x: 0.155, y: 0.9, r: 22 },
   { x: 0.76, y: 0.895, r: 18 },
   { x: 0.46, y: 0.925, r: 14 },
 ]
 
 const TREE = { x: 0.8, y: 0.92, h: 118 }
-const SNOWMAN = { x: 0.21, y: 0.9, s: 1.65 }
+const SNOWMAN = { x: 0.155, y: 0.9, s: 1.65 }
 
 /** Фейерверки: каждая вспышка живёт на своём цикле — цикл 4 секунды,
     первые 0.8 с заряд летит вверх, затем 1.6 с шар расцветает и гаснет.
@@ -392,27 +392,27 @@ function drawSnowman(
   ctx.translate(x, y)
   ctx.scale(s, s)
   // тень на траве
-  ctx.fillStyle = 'rgba(10, 20, 10, 0.14)'
+  ctx.fillStyle = 'rgba(10, 20, 10, 0.18)'
   ctx.beginPath()
   ctx.ellipse(0, 2, 17, 4, 0, 0, Math.PI * 2)
   ctx.fill()
-  // тело и голова
-  ctx.fillStyle = '#f6f9ff'
-  ctx.beginPath()
-  ctx.arc(0, -9, 11, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.arc(0, -25, 7.5, 0, Math.PI * 2)
-  ctx.fill()
-  // лёгкая холодная тень по низу шаров — отделяет от снежного фона
-  ctx.strokeStyle = 'rgba(140, 170, 205, 0.8)'
-  ctx.lineWidth = 1.4
-  ctx.beginPath()
-  ctx.arc(0, -9, 10.3, Math.PI * 0.15, Math.PI * 0.85)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.arc(0, -25, 7.3, Math.PI * 0.2, Math.PI * 0.8)
-  ctx.stroke()
+  // тело и голова: белый к синеве к низу — на снегу шар видно за счёт объёма
+  const ball = (cy: number, r: number) => {
+    const g = ctx.createRadialGradient(-r * 0.4, cy - r * 0.5, r * 0.2, 0, cy, r * 1.15)
+    g.addColorStop(0, '#ffffff')
+    g.addColorStop(0.6, '#f2f6fd')
+    g.addColorStop(1, '#cfdff0')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(0, cy, r, 0, Math.PI * 2)
+    ctx.fill()
+    // холодный контур по всему шару — отделяет силуэт от снежного фона
+    ctx.strokeStyle = 'rgba(116, 148, 188, 0.95)'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  }
+  ball(-9, 11)
+  ball(-25, 7.5)
   // шарф
   ctx.fillStyle = '#d64545'
   ctx.fillRect(-5.5, -20.5, 11, 3)
