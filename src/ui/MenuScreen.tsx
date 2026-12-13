@@ -9,7 +9,7 @@ import type { Mood } from '../game/types'
 import { setLang, useLang, useStrings } from './i18n'
 import InvitePanel from './InvitePanel'
 import HelpPanel from './HelpPanel'
-import ItemPreview from './ItemPreview'
+import ItemPreview, { ServiceArt } from './ItemPreview'
 import PetBadge from './PetBadge'
 import ShopCard from './ShopCard'
 import Toggle from './Toggle'
@@ -458,7 +458,6 @@ export default function MenuScreen({
                                 art={<ItemPreview item={it} stage={pet.stage} appearance={pet.appearance} />}
                                 title={card?.title ?? it.id}
                                 desc={it.kind === 'dish' ? str.dishBonusDesc(it.bonusPerFood ?? 0) : card?.desc}
-                                badge={it.kind === 'dish' && it.bonusPerFood ? `+${it.bonusPerFood} 🍔` : undefined}
                                 owned={owned}
                                 ownedLabel={str.shopOwned}
                                 on={active || worn || decorOn}
@@ -486,19 +485,14 @@ export default function MenuScreen({
                     )
                   })}
                   <p className="menu-section">{str.shopServices}</p>
-                  <div className="shop-grid services">
+                  <div className="shop-grid">
                     {SERVICES.map((id) => {
                       const until = serviceUntil(id)
                       const left = until === null ? null : serviceLeftHours(until)
                       return (
                         <ShopCard
                           key={id}
-                          row
-                          art={
-                            <span className="shop-card-emoji" aria-hidden="true">
-                              {SERVICE_EMOJI[id]}
-                            </span>
-                          }
+                          art={<ServiceArt id={id} emoji={SERVICE_EMOJI[id]} />}
                           title={str.svc[id].title}
                           desc={str.svc[id].desc}
                           ownedLabel={str.shopOwned}
@@ -515,49 +509,47 @@ export default function MenuScreen({
                     })}
                   </div>
                   <p className="menu-section">{str.shopNameSection}</p>
-                  <div className="shop-row">
-                    <span className="shop-row-emoji" aria-hidden="true">
-                      ✏️
-                    </span>
-                    {renaming ? (
-                      <form
-                        className="menu-rename"
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          submitRename()
-                        }}
-                      >
-                        <input
-                          className="menu-rename-input"
-                          value={draftName}
-                          maxLength={nameMaxLength}
-                          onChange={(e) => setDraftName(e.target.value)}
-                          aria-label={str.renameAria}
-                          autoFocus
-                        />
-                        <span className="menu-rename-price" aria-hidden="true">
-                          {str.renamePriceHint(renamePrice)}
-                        </span>
-                        <button type="submit" className="menu-rename-btn save" aria-label={str.renameSave}>
-                          ✓
-                        </button>
-                        <button
-                          type="button"
-                          className="menu-rename-btn"
-                          onClick={tap(() => setRenaming(false))}
-                          aria-label={str.renameCancel}
+                  <div className="shop-grid">
+                    <ShopCard
+                      art={<ServiceArt id="name" emoji="✏️" />}
+                      title={renaming ? str.shopRenameTitle : pet.name?.trim() ? pet.name : str.stage[pet.stage]}
+                      desc={str.shopRenameTitle}
+                      ownedLabel={str.shopOwned}
+                    >
+                      {renaming ? (
+                        <form
+                          className="shop-rename"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            submitRename()
+                          }}
                         >
-                          ✕
-                        </button>
-                      </form>
-                    ) : (
-                      <>
-                        <span className="shop-row-title">{str.shopRenameTitle}</span>
+                          <input
+                            className="shop-rename-input"
+                            value={draftName}
+                            maxLength={nameMaxLength}
+                            onChange={(e) => setDraftName(e.target.value)}
+                            aria-label={str.renameAria}
+                            autoFocus
+                          />
+                          <button type="submit" className="shop-rename-btn save" aria-label={str.renameSave}>
+                            ✓
+                          </button>
+                          <button
+                            type="button"
+                            className="shop-rename-btn"
+                            onClick={tap(() => setRenaming(false))}
+                            aria-label={str.renameCancel}
+                          >
+                            ✕
+                          </button>
+                        </form>
+                      ) : (
                         <button type="button" className="shop-buy" onClick={tap(startRename)}>
                           ⭐ {renamePrice}
                         </button>
-                      </>
-                    )}
+                      )}
+                    </ShopCard>
                   </div>
                 </div>
               ) : view === 'invite' ? (

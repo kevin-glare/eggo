@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PetAppearance } from '../game/appearance'
 import type { ShopItemConfig } from '../game/config'
 import type { Stage } from '../game/types'
 import { drawFoodIcon } from './foodArt'
+import { resolveHolidayTheme } from './holidays'
 import { createVisualState, drawPet, GROUND_Y, petBodyHeight, SCENE_W } from './petArt'
 import { drawDecorIcon } from './scene'
 
@@ -30,12 +31,24 @@ const MANNEQUIN: PetAppearance = {
   refMark: 0,
 }
 
+/** Предметы-вырезки с прозрачным фоном (эталонные картинки): вписываются
+ *  целиком на цветное поле, а не заливают его край в край. */
+const CUTOUT_ART = new Set(['dish-pizza', 'dish-icecream', 'dish-cake', 'dish-feast', 'dec-tree', 'dec-whale', 'dec-flower'])
+
+/** Зимой у домика — своя заснеженная картинка вместо летней. */
+function itemArtSrc(item: ShopItemConfig): { src: string; contain: boolean } {
+  const winterHouse = item.id === 'dec-house' && resolveHolidayTheme(new Date())?.id === 'winter'
+  if (winterHouse) return { src: '/art/dec-house-winter.webp', contain: true }
+  return { src: `/art/${item.id}.webp`, contain: CUTOUT_ART.has(item.id) }
+}
+
 /** Момент кадра: блик короны в самой яркой фазе, кисточки шарфа отведены. */
 const PREVIEW_MS = 650
 
 /** Цвет поля под предметом — у каждого товара свой «конфетный» тон, в тон
  * самому предмету не попадает (гриб красный — поле зелёное и т.д.).
- * Аксессуары рисуют питомца на подсветке плитки, поле им не нужно. */
+ * Аксессуары рисуют питомца на подсветке плитки, поле им не нужно.
+ * Дом и парусник разведены: дом на тёплом персиковом, парусник на синем. */
 const BACKDROP_HUE: Record<string, number> = {
   'dish-cake': 335,
   'dish-icecream': 197,
@@ -43,7 +56,7 @@ const BACKDROP_HUE: Record<string, number> = {
   'dish-feast': 18,
   'dec-flower': 320,
   'dec-mushroom': 130,
-  'dec-house': 205,
+  'dec-house': 30,
   'dec-tree': 45,
   'dec-boat': 205,
   'dec-whale': 25,
@@ -63,26 +76,41 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, hue: number): void {
   ctx.fillRect(0, 0, W, H)
 }
 
+/** Карточка помощника: просто крупный эмодзи на подсветке плитки. */
+export function ServiceArt({ emoji }: { id?: string; emoji: string }) {
+  return (
+    <span className="shop-card-emoji" aria-hidden="true">
+      {emoji}
+    </span>
+  )
+}
+
 /**
- * Превью товара для карточки магазина — тот же арт, что в игре: аксессуар
- * надет на питомца игрока (у яйца — манекен, чтобы не выдать гены), еда и
- * декор — рисованные иконки на цветном поле.
+ * Превью товара для карточки магазина. Для еды и декора — готовые картинки
+ * из public/art (единый стиль, рисует AI); пока картинка грузится или если
+ * её нет — рисованная иконка-заглушка (foodArt/scene). Аксессуар всегда
+ * живой: питомец игрока носит товар (у яйца — манекен, чтобы не выдать гены).
  */
 export default function ItemPreview({ item, stage, appearance }: ItemPreviewProps) {
+  const [artOk, setArtOk] = useState(item.kind === 'accessory')
+  useEffect(() => {
+    if (item.kind === 'accessory') setArtOk(true)
+    else setArtOk(false)
+  }, [item.id, item.kind])
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    ctx.setTransform(2, 0, 0, 2, 0, 0)
-    ctx.clearRect(0, 0, W, H)
-
     if (item.kind === 'accessory') {
+      // живой питомец в товаре; у яйца — манекен, чтобы не выдать гены
       const look = stage === 'egg' ? MANNEQUIN : appearance
       const petStage = stage === 'egg' ? 'adult' : stage
       // над телом — убор, нимб и длинные уши, под ним — тень: вписываем всё в кадр
       const over = 26 + (look.ears === 'long' ? 30 : 0)
       const s = Math.min(0.95, (H - 12) / (petBodyHeight(petStage, look.body) + over))
+      ctx.setTransform(2, 0, 0, 2, 0, 0)
+      ctx.clearRect(0, 0, W, H)
       ctx.translate(W / 2 - (SCENE_W / 2) * s, H * 0.94 - (GROUND_Y + 6) * s)
       ctx.scale(s, s)
       drawPet(ctx, petStage, 'happy', look, createVisualState(), PREVIEW_MS, 0, 0, [item.id])
@@ -90,8 +118,16 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
       return
     }
 
+    ctx.setTransform(2, 0, 0, 2, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+    // цветное поле рисуется всегда: у вырезок с альфой оно видно сквозь картинку
     const hue = BACKDROP_HUE[item.id]
     if (hue !== undefined) drawBackdrop(ctx, hue)
+    // картинка загрузилась — иконка-заглушка не нужна, иначе она просвечивает
+    if (artOk) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      return
+    }
     if (item.kind === 'decor') {
       drawDecorIcon(ctx, W, H, item.id, PREVIEW_MS)
       ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -100,6 +136,22 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
 
     drawFoodIcon(ctx, W, H, item.id)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-  }, [item, stage, appearance])
-  return <canvas ref={ref} width={W * 2} height={H * 2} aria-hidden="true" />
+  }, [item, stage, appearance, artOk])
+  const art = itemArtSrc(item)
+  return (
+    <>
+      <canvas ref={ref} width={W * 2} height={H * 2} aria-hidden="true" />
+      {item.kind !== 'accessory' && (
+        <img
+          key={item.id}
+          className={art.contain ? 'shop-card-img contain' : 'shop-card-img'}
+          src={art.src}
+          alt=""
+          aria-hidden="true"
+          onLoad={() => setArtOk(true)}
+          onError={() => setArtOk(false)}
+        />
+      )}
+    </>
+  )
 }
