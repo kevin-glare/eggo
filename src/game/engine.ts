@@ -30,6 +30,7 @@ export function createPet(now: number, config: GameConfig, appearance: PetAppear
     minigameBest: {},
     overfedUntil: 0,
     stars: 0,
+    starsEarned: 0,
     xp: 0,
     achievements: [],
     dish: null,

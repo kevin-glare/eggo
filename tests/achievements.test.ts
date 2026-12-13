@@ -37,13 +37,20 @@ describe('achievements — каталог', () => {
 
 describe('achievements — пороги', () => {
   it('стрик, возраст, звёздочки и уровень дружбы открывают свои вехи', () => {
-    const pet = makePet(DEFAULT_CONFIG, { streakDays: 7, ageMs: 30 * DAY, stars: 120, xp: 350 })
+    const pet = makePet(DEFAULT_CONFIG, { streakDays: 7, ageMs: 30 * DAY, starsEarned: 120, xp: 350 })
     const ids = evaluateAchievements(pet, DEFAULT_CONFIG, NOW)
     expect(ids).toContain('streak-7')
     expect(ids).toContain('age-30')
     expect(ids).toContain('stars-100')
     expect(ids).toContain('lvl-3')
     expect(ids).not.toContain('streak-14')
+    expect(ids).not.toContain('stars-300')
+  })
+
+  it('звёздочки считаются за всё время: потратил — веха остаётся открытой', () => {
+    const spent = hatchedPet(DEFAULT_CONFIG, { stars: 0, starsEarned: 120 })
+    const ids = evaluateAchievements(spent, DEFAULT_CONFIG, NOW)
+    expect(ids).toContain('stars-100')
     expect(ids).not.toContain('stars-300')
   })
 

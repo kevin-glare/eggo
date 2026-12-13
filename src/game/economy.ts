@@ -8,11 +8,12 @@ import type { PetState } from './types'
  * (usePet.apply), слияние девайсов увозит кошелёк вместе с событием.
  */
 
-/** Начислить звёздочки: сумма целая, отрицательная и нулевая — ничего. */
+/** Начислить звёздочки: сумма целая, отрицательная и нулевая — ничего.
+ *  Растут и кошелёк, и заработок за всё время. */
 export function earnStars(state: PetState, amount: number): PetState {
   const add = Math.floor(amount)
   if (add <= 0) return state
-  return { ...state, stars: state.stars + add }
+  return { ...state, stars: state.stars + add, starsEarned: state.starsEarned + add }
 }
 
 export type BuyReason = 'no-stars' | 'unknown-item' | 'dish-active' | 'already-owned'

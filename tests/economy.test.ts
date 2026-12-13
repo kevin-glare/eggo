@@ -26,6 +26,20 @@ describe('earnStars', () => {
     earnStars(pet, 4)
     expect(pet.stars).toBe(1)
   })
+
+  it('заработок за всё время растёт вместе с кошельком', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { stars: 10, starsEarned: 10 })
+    const earned = earnStars(pet, 5)
+    expect(earned.stars).toBe(15)
+    expect(earned.starsEarned).toBe(15)
+  })
+
+  it('покупка опустошает кошелёк, но не заработок за всё время', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { stars: 15, starsEarned: 15 })
+    const spent = buyItem(pet, 'dish-cake', DEFAULT_CONFIG).state
+    expect(spent.stars).toBe(7)
+    expect(spent.starsEarned).toBe(15)
+  })
 })
 
 describe('itemById', () => {

@@ -162,6 +162,11 @@ export function deserialize(raw: string, fallbackAppearance: PetAppearance): Pet
     const pet = data.pet
     if (!pet || typeof pet !== 'object') return null
     if (typeof pet.ageMs !== 'number' || typeof pet.stage !== 'string' || typeof pet.stats !== 'object') return null
+    // звёздочки появились позже сейва v1: отсутствие — кошелёк пуст
+    const stars = typeof pet.stars === 'number' && pet.stars >= 0 ? Math.floor(pet.stars) : 0
+    // счётчик заработка появился ещё позже: сколько заработано до него, узнать
+    // уже нельзя — кошелёк нижняя граница, меньше её заработок не бывает
+    const starsEarnedRaw = typeof pet.starsEarned === 'number' && pet.starsEarned >= 0 ? Math.floor(pet.starsEarned) : 0
     // сейвы до появления имён — просто ещё не названный питомец
     // сейвы до появления внешности (и с битыми генами) получают запасную
     return {
@@ -186,7 +191,8 @@ export function deserialize(raw: string, fallbackAppearance: PetAppearance): Pet
       // перекорм появился позже сейва v1: отсутствие — питомец не объедался
       overfedUntil: typeof pet.overfedUntil === 'number' && pet.overfedUntil >= 0 ? pet.overfedUntil : 0,
       // звёздочки появились позже сейва v1: отсутствие — кошелёк пуст
-      stars: typeof pet.stars === 'number' && pet.stars >= 0 ? Math.floor(pet.stars) : 0,
+      stars,
+      starsEarned: Math.max(starsEarnedRaw, stars),
       // опыт дружбы появился позже сейва v1: отсутствие — всё ещё знакомые
       xp: typeof pet.xp === 'number' && pet.xp >= 0 ? Math.floor(pet.xp) : 0,
       achievements: normalizeAchievements(pet.achievements),
@@ -340,6 +346,8 @@ export function mergeStates(a: PetState, b: PetState, config: GameConfig): PetSt
     },
     // опыт дружбы только растёт — максимум с любого девайса не теряется
     xp: Math.max(caughtNewer.xp, caughtOlder.xp),
+    // заработок за всё время тоже только растёт: максимум с любого девайса
+    starsEarned: Math.max(caughtNewer.starsEarned, caughtOlder.starsEarned),
     // достижения копятся: объединение каталогов с двух девайсов
     achievements: [...new Set([...caughtNewer.achievements, ...caughtOlder.achievements])],
     // купленная косметика не сгорает; активные слоты едут со свежим событием

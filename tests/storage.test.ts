@@ -29,6 +29,18 @@ describe('serialize / deserialize', () => {
     expect(restored?.name).toBeNull()
   })
 
+  it('старый сейв без счётчика заработка: заработано не меньше того, что лежит в кошельке', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { stars: 40, starsEarned: 90 })
+    const data = JSON.parse(serialize(pet)) as { pet: Record<string, unknown> }
+    delete data.pet.starsEarned
+    expect(deserialize(JSON.stringify(data), TEST_APPEARANCE)?.starsEarned).toBe(40)
+  })
+
+  it('заработок за всё время не меньше кошелька, что бы ни лежало в сейве', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { stars: 40, starsEarned: 10 })
+    expect(deserialize(serialize(pet), TEST_APPEARANCE)?.starsEarned).toBe(40)
+  })
+
   it('старый сейв без daily → daily: null (день начнётся заново)', () => {
     const pet = hatchedPet(DEFAULT_CONFIG)
     const data = JSON.parse(serialize(pet)) as { pet: Record<string, unknown> }
@@ -214,6 +226,16 @@ describe('catchUp — оффлайн-время', () => {
 })
 
 describe('mergeStates — слияние состояний одного питомца с двух девайсов', () => {
+  it('заработок за всё время только растёт: максимум с любого девайса, а кошелёк — у свежего события', () => {
+    const base = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 }, { fullness: 70 })
+    // девайс A заработал 50, и его событие свежее; B за офлайн накопил 80
+    const a = { ...base, lastTickAt: HOUR, lastEventAt: HOUR, stars: 50, starsEarned: 50 }
+    const b = { ...base, lastTickAt: HOUR, lastEventAt: 0, stars: 80, starsEarned: 80 }
+    const merged = mergeStates(a, b, DEFAULT_CONFIG)
+    expect(merged.starsEarned).toBe(80)
+    expect(merged.stars).toBe(50)
+    expect(mergeStates(b, a, DEFAULT_CONFIG).starsEarned).toBe(80)
+  })
   it('кормление с одного девайса выживает, хотя другой тикал до более позднего момента', () => {
     // общий момент старта: сытость 70
     const base = hatchedPet(DEFAULT_CONFIG, { lastTickAt: 0, lastEventAt: 0 }, { fullness: 70 })

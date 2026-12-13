@@ -32,7 +32,7 @@ export function achievementList(config: GameConfig): Achievement[] {
     ),
     ...a.referralFriends.map((t): Achievement => ({ id: `ref-${t}`, met: (s) => s.appearance.refMark >= t })),
     ...a.friendshipLevel.map((l): Achievement => ({ id: `lvl-${l}`, met: (s, c) => friendshipLevel(s.xp, c) >= l })),
-    ...a.starsEarned.map((v): Achievement => ({ id: `stars-${v}`, met: (s) => s.stars >= v })),
+    ...a.starsEarned.map((v): Achievement => ({ id: `stars-${v}`, met: (s) => s.starsEarned >= v })),
   ]
 }
 
