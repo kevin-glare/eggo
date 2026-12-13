@@ -363,7 +363,9 @@ function drawCreature(
   if (mood === 'sick') drawSweat(ctx, rx * 0.6, cy - ry * 0.85, tMs)
   if (v.dizzy > 0.02) drawDizzyStars(ctx, cy, ry, tMs, v.dizzy)
   drawFlies(ctx, cy, ry, dirtLevel, dirtAlpha, tMs)
-  for (const acc of accessories) drawAccessory(ctx, d, rx, ry, cy, faceScale, p, acc, tMs)
+  // кончики ушей: нимб держится над ушами, а не сквозь них
+  const earTop = look.ears === 'long' ? cy - ry + 8 - d.earLen * 1.4 : cy - ry
+  for (const acc of accessories) drawAccessory(ctx, d, rx, ry, cy, earTop, faceScale, p, acc, tMs)
 }
 
 /**
@@ -378,6 +380,7 @@ function drawAccessory(
   rx: number,
   ry: number,
   cy: number,
+  earTop: number,
   faceScale: number,
   p: PetPalette,
   accessory: string,
@@ -578,6 +581,187 @@ function drawAccessory(
         ctx.stroke()
       }
       ctx.restore()
+      break
+    }
+    case 'party': {
+      // праздничный колпак: конус с косыми полосами, помпон покачивается
+      const hw = rx * 0.36
+      const h = ry * 0.6
+      const base = cy - ry * Math.sqrt(1 - 0.36 ** 2)
+      ctx.fillStyle = '#ff7a59'
+      ctx.beginPath()
+      ctx.moveTo(-hw, base)
+      ctx.lineTo(0, base - h)
+      ctx.lineTo(hw, base)
+      const phi = Math.asin(0.36)
+      ctx.ellipse(0, cy, rx, ry, 0, -Math.PI / 2 + phi, -Math.PI / 2 - phi, true)
+      ctx.closePath()
+      ctx.fill()
+      ctx.save()
+      ctx.clip()
+      ctx.strokeStyle = '#ffd76a'
+      ctx.lineWidth = 3
+      for (const k of [0.36, 0.68]) {
+        const half = hw * k
+        ctx.beginPath()
+        ctx.moveTo(-half - 2, base - h * k + half * 0.5)
+        ctx.lineTo(half + 2, base - h * k - half * 0.5)
+        ctx.stroke()
+      }
+      ctx.restore()
+      ctx.stroke()
+      ctx.fillStyle = '#ff8fc0'
+      ctx.beginPath()
+      ctx.arc(0, base - h + Math.sin(tMs / 520) * ry * 0.02, ry * 0.075, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      break
+    }
+    case 'tophat': {
+      // цилиндр: поля, тулья с изгибом верха, красная лента
+      const brimY = topY + ry * 0.05
+      const hw = rx * 0.42
+      const crownH = ry * 0.56
+      const top = brimY - crownH
+      ctx.fillStyle = '#2d2438'
+      ctx.beginPath()
+      ctx.ellipse(0, brimY, rx * 0.66, ry * 0.075, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      const felt = ctx.createLinearGradient(-hw, 0, hw, 0)
+      felt.addColorStop(0, '#4a3d5c')
+      felt.addColorStop(0.5, '#2d2438')
+      felt.addColorStop(1, '#1f1829')
+      ctx.fillStyle = felt
+      ctx.beginPath()
+      ctx.moveTo(-hw, brimY - ry * 0.02)
+      ctx.lineTo(-hw, top)
+      ctx.quadraticCurveTo(0, top - ry * 0.09, hw, top)
+      ctx.lineTo(hw, brimY - ry * 0.02)
+      ctx.quadraticCurveTo(0, brimY + ry * 0.1, -hw, brimY - ry * 0.02)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#e0483e'
+      ctx.fillRect(-hw, brimY - ry * 0.2, hw * 2, ry * 0.09)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(-hw * 0.55, top + ry * 0.06)
+      ctx.lineTo(-hw * 0.55, brimY - ry * 0.24)
+      ctx.stroke()
+      break
+    }
+    case 'halo': {
+      // нимб: золотое кольцо парит над головой (над длинными ушами — выше)
+      const hy = Math.min(topY, earTop) - ry * 0.2 + Math.sin(tMs / 900) * ry * 0.035
+      const glow = ctx.createRadialGradient(0, hy, 0, 0, hy, rx * 0.6)
+      glow.addColorStop(0, 'rgba(255, 229, 138, 0.45)')
+      glow.addColorStop(1, 'rgba(255, 229, 138, 0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(-rx * 0.6, hy - rx * 0.6, rx * 1.2, rx * 1.2)
+      ctx.strokeStyle = GEAR.gold
+      ctx.lineWidth = ry * 0.07
+      ctx.beginPath()
+      ctx.ellipse(0, hy, rx * 0.36, ry * 0.07, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.strokeStyle = GEAR.goldLight
+      ctx.lineWidth = ry * 0.025
+      ctx.beginPath()
+      ctx.ellipse(0, hy - ry * 0.012, rx * 0.34, ry * 0.05, 0, Math.PI * 1.1, Math.PI * 1.9)
+      ctx.stroke()
+      break
+    }
+    case 'shades': {
+      // солнцезащитные очки: два тёмных стекла, переносица, дужки, блики
+      const ey = cy + d.eyeDY
+      const ex = d.eyeDX * faceScale
+      const lw = d.eyeR * 1.18
+      const lh = d.eyeR * 0.88
+      ctx.fillStyle = GEAR.glass
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.ellipse(side * ex, ey, lw, lh, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.fillRect(-ex + lw * 0.6, ey - 2, (ex - lw * 0.6) * 2, 4)
+      ctx.strokeStyle = GEAR.glass
+      ctx.lineWidth = 3.5
+      ctx.beginPath()
+      ctx.moveTo(ex + lw - 1, ey - 1)
+      ctx.lineTo(rx * 0.95, ey - 3)
+      ctx.moveTo(-ex - lw + 1, ey - 1)
+      ctx.lineTo(-rx * 0.95, ey - 3)
+      ctx.stroke()
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(side * ex - lw * 0.35, ey + lh * 0.1)
+        ctx.lineTo(side * ex - lw * 0.05, ey - lh * 0.45)
+        ctx.stroke()
+      }
+      break
+    }
+    case 'bell': {
+      // ошейник: узкий виток вокруг шеи, колокольчик покачивается
+      const top = cy + ry * 0.6
+      const h = ry * 0.13
+      const dip = ry * 0.05
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2)
+      ctx.clip()
+      ctx.fillStyle = '#e0483e'
+      ctx.beginPath()
+      ctx.moveTo(-rx, top)
+      ctx.quadraticCurveTo(0, top + dip * 2, rx, top)
+      ctx.lineTo(rx, top + h)
+      ctx.quadraticCurveTo(0, top + h + dip * 2, -rx, top + h)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+      ctx.save()
+      ctx.translate(0, top + h + dip + ry * 0.05)
+      ctx.rotate(Math.sin(tMs / 600) * 0.1)
+      ctx.fillStyle = GEAR.gold
+      ctx.beginPath()
+      ctx.moveTo(-ry * 0.1, 0)
+      ctx.quadraticCurveTo(-ry * 0.095, -ry * 0.135, 0, -ry * 0.135)
+      ctx.quadraticCurveTo(ry * 0.095, -ry * 0.135, ry * 0.1, 0)
+      ctx.quadraticCurveTo(0, ry * 0.045, -ry * 0.1, 0)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = GEAR.goldDark
+      ctx.beginPath()
+      ctx.arc(0, ry * 0.01, ry * 0.03, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+      break
+    }
+    case 'bowtie': {
+      // бабочка: два крыла и узел под подбородком
+      const by = cy + ry * 0.64
+      const w = rx * 0.26
+      const h = ry * 0.16
+      ctx.fillStyle = '#ff6f91'
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(side * rx * 0.04, by)
+        ctx.lineTo(side * w, by - h)
+        ctx.quadraticCurveTo(side * (w + rx * 0.05), by, side * w, by + h)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+      }
+      ctx.fillStyle = '#e0483e'
+      ctx.beginPath()
+      ctx.ellipse(0, by, rx * 0.06, ry * 0.07, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
       break
     }
     default:

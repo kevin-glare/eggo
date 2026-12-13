@@ -37,10 +37,16 @@ const PREVIEW_MS = 650
 const PREVIEW_SKY = sampleDayCycle(12)
 const PREVIEW_MOOD = { energy: 1, warm: 0.3, neglect: 0 }
 
-/** Какой участок сцены показать вокруг слота декора (в единицах сцены, 4:3). */
+/** Какой участок сцены показать вокруг слота декора (в единицах сцены, 4:3):
+ *  луг кадрируем от земли вверх, море — вокруг ватерлинии. */
 const DECOR_VIEW = {
-  meadow: { cx: SCENE_W * DECOR_SPOT.meadow.x, cy: DECOR_SPOT.meadow.y - 38, w: 140 },
-  sea: { cx: SCENE_W * DECOR_SPOT.sea.x, cy: SCENE_H * DECOR_SPOT.sea.y - 10, w: 140 },
+  meadow: { cx: SCENE_W * DECOR_SPOT.meadow.x, bottom: DECOR_SPOT.meadow.y + 12 },
+  sea: { cx: SCENE_W * DECOR_SPOT.sea.x, cy: SCENE_H * DECOR_SPOT.sea.y - 8 },
+} as const
+
+/** Ширина кадра: высоким предметам отступаем больше, иначе не влезает верх. */
+function decorViewWidth(id: string): number {
+  return id === 'dec-tree' ? 176 : 140
 }
 
 let sceneBuffer: HTMLCanvasElement | null = null
@@ -71,8 +77,8 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
     if (item.kind === 'accessory') {
       const look = stage === 'egg' ? MANNEQUIN : appearance
       const petStage = stage === 'egg' ? 'adult' : stage
-      // над телом — убор и длинные уши, под ним — тень: вписываем всё в кадр
-      const over = 24 + (look.ears === 'long' ? 30 : 0)
+      // над телом — убор, нимб и длинные уши, под ним — тень: вписываем всё в кадр
+      const over = 32 + (look.ears === 'long' ? 30 : 0)
       const s = Math.min(0.8, (H - 18) / (petBodyHeight(petStage, look.body) + over))
       ctx.translate(W / 2 - (SCENE_W / 2) * s, H - 8 - (GROUND_Y + 6) * s)
       ctx.scale(s, s)
@@ -83,15 +89,19 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
 
     if (item.kind === 'decor') {
       const atSea = item.decorSlot === 'sea'
-      const view = atSea ? DECOR_VIEW.sea : DECOR_VIEW.meadow
       const buf = getSceneBuffer()
       const bctx = buf.getContext('2d')
       if (!bctx) return
       bctx.setTransform(1, 0, 0, 1, 0, 0)
       drawScene(bctx, SCENE_W, SCENE_H, PREVIEW_MOOD, 0, PREVIEW_SKY)
       drawDecor(bctx, SCENE_W, SCENE_H, atSea ? { meadow: null, sea: item.id } : { meadow: item.id, sea: null }, PREVIEW_MS)
-      const vh = (view.w * H) / W
-      ctx.drawImage(buf, view.cx - view.w / 2, view.cy - vh / 2, view.w, vh, 0, 0, W, H)
+      const vw = decorViewWidth(item.id)
+      const vh = (vw * H) / W
+      // луг: кадр от земли вверх; море: ватерлиния в середине кадра
+      const { cx, sy } = atSea
+        ? { cx: DECOR_VIEW.sea.cx, sy: DECOR_VIEW.sea.cy - vh / 2 }
+        : { cx: DECOR_VIEW.meadow.cx, sy: DECOR_VIEW.meadow.bottom - vh }
+      ctx.drawImage(buf, cx - vw / 2, sy, vw, vh, 0, 0, W, H)
       return
     }
 

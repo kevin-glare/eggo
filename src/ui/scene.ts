@@ -435,6 +435,7 @@ export function drawScene(
 }
 
 const DECOR_INK = '#3a2a4a'
+const DECOR_WOOD = '#b5793f'
 const DECOR_WOOD_DARK = '#8a5a2a'
 const DECOR_LEAF_DARK = '#3d8f4e'
 
@@ -522,10 +523,12 @@ export function drawDecor(
     if (kind === 'flower') drawFlowerDecor(ctx, x, y, now)
     if (kind === 'mushroom') drawMushroomDecor(ctx, x, y)
     if (kind === 'house') drawHouseDecor(ctx, x, y, now)
+    if (kind === 'tree') drawTreeDecor(ctx, x, y, now)
   }
   if (decor.sea !== null) {
     const kind = decor.sea.replace(/^dec-/, '')
     if (kind === 'boat') drawBoatDecor(ctx, w * DECOR_SPOT.sea.x, h * DECOR_SPOT.sea.y, now)
+    if (kind === 'whale') drawWhaleDecor(ctx, w * DECOR_SPOT.sea.x, h * DECOR_SPOT.sea.y + 4, now)
   }
   ctx.restore()
 }
@@ -766,6 +769,117 @@ function drawBoatDecor(ctx: CanvasRenderingContext2D, x: number, y: number, now:
   ctx.fillStyle = '#e0483e'
   ctx.fillRect(-27, -5, 52, 3)
   for (const dx of [-14, 0, 14]) decorEllipse(ctx, dx, 1, 2.6, 2.6, '#fdf6ff')
+  ctx.restore()
+}
+
+/** Дерево: пышная крона из шаров с яблоками, чуть покачивается. */
+function drawTreeDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number, now: number): void {
+  decorShadow(ctx, x, baseY, 30)
+  ctx.lineWidth = 2
+  ctx.fillStyle = DECOR_WOOD
+  ctx.beginPath()
+  ctx.moveTo(x - 7, baseY)
+  ctx.quadraticCurveTo(x - 4, baseY - 34, x - 4, baseY - 62)
+  ctx.lineTo(x + 4, baseY - 62)
+  ctx.quadraticCurveTo(x + 4, baseY - 34, x + 7, baseY)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // крона: тёмная подложка даёт один чистый контур на все шары
+  const sway = Math.sin(now / 1900) * 1.5
+  const puffs: [number, number, number][] = [
+    [0, -84, 26],
+    [-20, -68, 17],
+    [20, -68, 17],
+    [-11, -98, 15],
+    [11, -98, 15],
+    [0, -106, 12],
+  ]
+  const crown = x + sway
+  for (const [dx, dy, r] of puffs) decorEllipse(ctx, crown + dx, baseY + dy, r + 1.5, r + 1.5, DECOR_INK, false)
+  for (const [dx, dy, r] of puffs) decorEllipse(ctx, crown + dx, baseY + dy, r, r, '#4fae5e', false)
+  // свет сверху слева
+  const lit: [number, number, number][] = [
+    [-11, -98, 11],
+    [0, -106, 9],
+    [-20, -68, 11],
+  ]
+  for (const [dx, dy, r] of lit) decorEllipse(ctx, crown + dx, baseY + dy, r, r, '#74cc7c', false)
+  // яблоки
+  const apples: [number, number][] = [
+    [-19, -76],
+    [13, -88],
+    [-3, -58],
+  ]
+  for (const [dx, dy] of apples) decorEllipse(ctx, crown + dx, baseY + dy, 3.2, 3.2, '#e0483e')
+  decorGrass(ctx, x, baseY)
+}
+
+/** Кит: всплывает, пускает фонтанчик и машет хвостом. */
+function drawWhaleDecor(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
+  ctx.save()
+  ctx.translate(x, y + Math.sin(now / 2600) * 1.5)
+  ctx.scale(1.25, 1.25)
+  ctx.lineWidth = 1.6
+  // фонтанчик: чуть меньше половины цикла вода летит вверх и тает
+  const spout = (now % 2600) / 2600
+  if (spout < 0.45) {
+    const k = spout / 0.45
+    const water = `rgba(200, 236, 255, ${(0.85 * (1 - k)).toFixed(3)})`
+    const top = -15 - 20 * k
+    ctx.strokeStyle = water
+    ctx.fillStyle = water
+    ctx.lineWidth = 3
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(-8, -15)
+    ctx.quadraticCurveTo(-11, -15 - 10 * k, -8 - 7 * k, top)
+    ctx.moveTo(-8, -15)
+    ctx.quadraticCurveTo(-5, -15 - 10 * k, -8 + 7 * k, top)
+    ctx.stroke()
+    for (const side of [-1, 1]) {
+      ctx.beginPath()
+      ctx.arc(-8 + side * 7 * k, top, 2.4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.lineWidth = 2
+  }
+  // хвост
+  ctx.save()
+  ctx.translate(-25, 2)
+  ctx.rotate(-0.5 + Math.sin(now / 1300) * 0.25)
+  ctx.fillStyle = '#4f80c8'
+  ctx.beginPath()
+  ctx.moveTo(0, 3)
+  ctx.quadraticCurveTo(-9, 0, -13, -10)
+  ctx.quadraticCurveTo(-6, -7, -2, -6)
+  ctx.quadraticCurveTo(-3, -1, 0, 3)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+  // спина
+  const body = ctx.createLinearGradient(0, -20, 0, 8)
+  body.addColorStop(0, '#6fa6e8')
+  body.addColorStop(1, '#3f6fb8')
+  ctx.fillStyle = body
+  ctx.beginPath()
+  ctx.moveTo(-26, 6)
+  ctx.bezierCurveTo(-24, -12, -4, -20, 10, -12)
+  ctx.quadraticCurveTo(22, -6, 27, 6)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#1f2a44'
+  ctx.beginPath()
+  ctx.arc(14, -6, 1.8, 0, Math.PI * 2)
+  ctx.fill()
+  // пена по ватерлинии
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+  ctx.beginPath()
+  ctx.moveTo(-36, 7)
+  ctx.quadraticCurveTo(0, 11, 35, 7)
+  ctx.stroke()
   ctx.restore()
 }
 

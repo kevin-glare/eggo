@@ -126,7 +126,8 @@ export interface GameConfig {
     referralStarsPerFriend: number
     /** цена смены имени питомца */
     renamePrice: number
-    /** каталог товаров */
+    /** каталог товаров: внутри вида — по возрастанию цены, так карточки
+     *  идут в магазине друг за другом */
     items: ShopItemConfig[]
   }
   /** находки и коллекция: плата за повторок, награда за набор и каталог */
@@ -366,16 +367,26 @@ export const DEFAULT_CONFIG: GameConfig = {
     referralStarsPerFriend: 5,
     renamePrice: 3,
     items: [
+      { id: 'dish-icecream', kind: 'dish', price: 5, emoji: '🍦', bonusPerFood: 2 },
       { id: 'dish-cake', kind: 'dish', price: 8, emoji: '🍰', bonusPerFood: 4 },
+      { id: 'dish-pizza', kind: 'dish', price: 12, emoji: '🍕', bonusPerFood: 6 },
       { id: 'dish-feast', kind: 'dish', price: 15, emoji: '🍱', bonusPerFood: 8 },
+      { id: 'acc-party', kind: 'accessory', price: 18, emoji: '🎉', accSlot: 'head' },
+      { id: 'acc-bell', kind: 'accessory', price: 20, emoji: '🔔', accSlot: 'neck' },
+      { id: 'acc-bowtie', kind: 'accessory', price: 22, emoji: '🎀', accSlot: 'neck' },
       { id: 'acc-cap', kind: 'accessory', price: 25, emoji: '🧢', accSlot: 'head' },
       { id: 'acc-bandana', kind: 'accessory', price: 30, emoji: '🧣', accSlot: 'neck' },
+      { id: 'acc-shades', kind: 'accessory', price: 32, emoji: '🕶️', accSlot: 'face' },
       { id: 'acc-glasses', kind: 'accessory', price: 35, emoji: '👓', accSlot: 'face' },
+      { id: 'acc-tophat', kind: 'accessory', price: 40, emoji: '🎩', accSlot: 'head' },
+      { id: 'acc-halo', kind: 'accessory', price: 55, emoji: '😇', accSlot: 'head' },
       { id: 'acc-crown', kind: 'accessory', price: 60, emoji: '👑', accSlot: 'head' },
       { id: 'dec-flower', kind: 'decor', price: 10, emoji: '🌸', decorSlot: 'meadow' },
       { id: 'dec-mushroom', kind: 'decor', price: 15, emoji: '🍄', decorSlot: 'meadow' },
-      { id: 'dec-house', kind: 'decor', price: 30, emoji: '🏠', decorSlot: 'meadow' },
       { id: 'dec-boat', kind: 'decor', price: 25, emoji: '⛵', decorSlot: 'sea' },
+      { id: 'dec-house', kind: 'decor', price: 30, emoji: '🏠', decorSlot: 'meadow' },
+      { id: 'dec-tree', kind: 'decor', price: 35, emoji: '🌳', decorSlot: 'meadow' },
+      { id: 'dec-whale', kind: 'decor', price: 45, emoji: '🐳', decorSlot: 'sea' },
     ],
   },
   // коллекция: три набора по три обычных предмета и три редких вне наборов.

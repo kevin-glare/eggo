@@ -44,7 +44,7 @@ describe('earnStars', () => {
 
 describe('itemById', () => {
   it('находит товар каталога; неизвестный id — null', () => {
-    expect(itemById(DEFAULT_CONFIG, 'dish-cake')?.price).toBe(DEFAULT_CONFIG.shop.items[0]!.price)
+    expect(itemById(DEFAULT_CONFIG, 'dish-cake')?.id).toBe('dish-cake')
     expect(itemById(DEFAULT_CONFIG, 'nope')).toBeNull()
   })
 })
@@ -56,7 +56,7 @@ describe('buyItem', () => {
     const pet = hatchedPet(CFG, { stars: 10 })
     const res = buyItem(pet, 'dish-cake', CFG)
     expect(res.ok).toBe(true)
-    expect(res.state.stars).toBe(10 - CFG.shop.items[0]!.price)
+    expect(res.state.stars).toBe(10 - itemById(CFG, 'dish-cake')!.price)
     expect(res.state.dish).toBe('dish-cake')
   })
 
@@ -143,5 +143,29 @@ describe('activateItem', () => {
     const res = activateItem(hatchedPet(CFG), 'dec-flower', cfgWithDeco)
     expect(res.ok).toBe(false)
     expect(res.reason).toBe('not-owned')
+  })
+})
+
+describe('каталог магазина', () => {
+  it('у каждого товара своя опора: слот аксессуара, слот декора, бонус блюда', () => {
+    for (const item of DEFAULT_CONFIG.shop.items) {
+      expect(item.price, item.id).toBeGreaterThan(0)
+      if (item.kind === 'accessory') expect(item.accSlot, item.id).toBeDefined()
+      else if (item.kind === 'decor') expect(item.decorSlot, item.id).toBeDefined()
+      else expect(item.bonusPerFood, item.id).toBeGreaterThan(0)
+    }
+  })
+
+  it('новая партия товаров покупается в свои слоты', () => {
+    const rich = hatchedPet(DEFAULT_CONFIG, { stars: 500 })
+    const halo = buyItem(rich, 'acc-halo', DEFAULT_CONFIG)
+    expect(halo.ok).toBe(true)
+    expect(halo.state.cosmetics.accessories.head).toBe('acc-halo')
+    const whale = buyItem(halo.state, 'dec-whale', DEFAULT_CONFIG)
+    expect(whale.ok).toBe(true)
+    expect(whale.state.cosmetics.decor.sea).toBe('dec-whale')
+    const pizza = buyItem(whale.state, 'dish-pizza', DEFAULT_CONFIG)
+    expect(pizza.ok).toBe(true)
+    expect(pizza.state.dish).toBe('dish-pizza')
   })
 })
