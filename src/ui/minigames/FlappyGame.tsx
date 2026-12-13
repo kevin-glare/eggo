@@ -39,7 +39,7 @@ export default function FlappyGame({ config, appearance, running, onOver }: Flap
     return stateRef.current
   }
 
-  useGameLoop((dtMs) => {
+  const playedRef = useGameLoop((dtMs) => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
@@ -52,7 +52,7 @@ export default function FlappyGame({ config, appearance, running, onOver }: Flap
     draw(canvas, ctx, s)
     if (s.over && !overRef.current) {
       overRef.current = true
-      const outcome: MinigameOutcome = { score: s.score }
+      const outcome: MinigameOutcome = { score: s.score, durationMs: playedRef.current }
       window.setTimeout(() => onOverRef.current(outcome), SETTLE_MS)
     }
   }, running)

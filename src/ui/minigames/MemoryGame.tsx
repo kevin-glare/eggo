@@ -31,10 +31,16 @@ export default function MemoryGame({ config, running, onOver }: MemoryGameProps)
   const onOverRef = useRef(onOver)
   onOverRef.current = onOver
 
+  // сколько партия шла без пауз: считается тиками таймера
+  const playedRef = useRef(0)
+
   // таймер партии: стоит на паузе и после конца
   useEffect(() => {
     if (!running || state.over) return
-    const id = window.setInterval(() => setState((s) => (s.over ? s : stepMemory(s, TICK_MS, balance))), TICK_MS)
+    const id = window.setInterval(() => {
+      playedRef.current += TICK_MS
+      setState((s) => (s.over ? s : stepMemory(s, TICK_MS, balance)))
+    }, TICK_MS)
     return () => window.clearInterval(id)
   }, [running, state.over, balance])
 
@@ -42,7 +48,7 @@ export default function MemoryGame({ config, running, onOver }: MemoryGameProps)
   useEffect(() => {
     if (!state.over || overRef.current) return
     overRef.current = true
-    const outcome: MinigameOutcome = { score: memoryScore(state) }
+    const outcome: MinigameOutcome = { score: memoryScore(state), durationMs: playedRef.current }
     const timer = window.setTimeout(() => onOverRef.current(outcome), SETTLE_MS)
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -55,7 +55,7 @@ export default function RunnerGame({ config, appearance, running, onOver }: Runn
     return stateRef.current
   }
 
-  useGameLoop((dtMs) => {
+  const playedRef = useGameLoop((dtMs) => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
@@ -68,7 +68,7 @@ export default function RunnerGame({ config, appearance, running, onOver }: Runn
     draw(canvas, ctx, s)
     if (s.over && !overRef.current) {
       overRef.current = true
-      const outcome: MinigameOutcome = { score: runnerScore(s) }
+      const outcome: MinigameOutcome = { score: runnerScore(s), durationMs: playedRef.current }
       window.setTimeout(() => onOverRef.current(outcome), SETTLE_MS)
     }
   }, running)

@@ -147,6 +147,7 @@ export const en: Strings = {
   mgNewRecord: '🏆 New record!',
   mgBonus: (n: number) => `Eggo is thrilled: +${n} happiness`,
   mgStars: (n: number) => `⭐ +${n} for playing`,
+  mgTooShort: (sec: number) => `Under ${sec}s — no star for this run. Hang in there longer!`,
   mgGameOver: 'Game over',
   mgRecordToast: (n: number) => `🏆 New record: ${n}!`,
   mgTime: (s: number) => `${s} s`,

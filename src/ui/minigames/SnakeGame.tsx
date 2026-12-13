@@ -59,7 +59,7 @@ export default function SnakeGame({ config, appearance, running, onOver }: Snake
     return stateRef.current
   }
 
-  useGameLoop((dtMs) => {
+  const playedRef = useGameLoop((dtMs) => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
@@ -72,7 +72,7 @@ export default function SnakeGame({ config, appearance, running, onOver }: Snake
     draw(canvas, ctx, s)
     if (s.over && !overRef.current) {
       overRef.current = true
-      const outcome: MinigameOutcome = { score: snakeScore(s) }
+      const outcome: MinigameOutcome = { score: snakeScore(s), durationMs: playedRef.current }
       window.setTimeout(() => onOverRef.current(outcome), SETTLE_MS)
     }
   }, running)

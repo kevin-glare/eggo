@@ -11,7 +11,11 @@ import {
 } from '../src/game/minigames/memory'
 import { AVAILABLE_MINIGAMES, MINIGAME_IDS, pickMinigame } from '../src/game/minigames'
 import { applyMinigameBonus, earnPartyStars, minigameBonus, recordMinigameScore } from '../src/game/minigames/reward'
+import { createFlappy, stepFlappy } from '../src/game/minigames/flappy'
+import { createRunner, stepRunner } from '../src/game/minigames/runner'
+import { createSnake, stepSnake } from '../src/game/minigames/snake'
 import type { MinigameId } from '../src/game/minigames/types'
+import type { MinigameWorld } from '../src/game/minigames/world'
 import { hatchedPet } from './helpers'
 
 /** Детерминированный rng для тестов (та же формула, что в petArt/quests). */
@@ -205,13 +209,55 @@ describe('награды мини-игр', () => {
 
   it('партия платит сама: earnPartyStars начисляет config.shop.playStars', () => {
     const pet = hatchedPet(config)
-    const next = earnPartyStars(pet, config)
+    const next = earnPartyStars(pet, config.shop.playMinMs, config)
     expect(next.stars).toBe(pet.stars + config.shop.playStars)
+  })
+
+  it('партия короче playMinMs не платит: состояние как есть', () => {
+    const pet = hatchedPet(config)
+    expect(earnPartyStars(pet, config.shop.playMinMs - 1, config)).toBe(pet)
+    expect(earnPartyStars(pet, 0, config)).toBe(pet)
+  })
+
+  it('playMinMs: 0 — платит даже мгновенная партия', () => {
+    const pet = hatchedPet(config)
+    const any: GameConfig = { ...config, shop: { ...config.shop, playMinMs: 0 } }
+    expect(earnPartyStars(pet, 0, any).stars).toBe(pet.stars + config.shop.playStars)
   })
 
   it('playStars: 0 — состояние возвращается как есть', () => {
     const pet = hatchedPet(config)
     const zero: GameConfig = { ...config, shop: { ...config.shop, playStars: 0 } }
-    expect(earnPartyStars(pet, zero)).toBe(pet)
+    expect(earnPartyStars(pet, config.shop.playMinMs, zero)).toBe(pet)
+  })
+})
+
+describe('порог партии — config.shop.playMinMs', () => {
+  const config = DEFAULT_CONFIG
+  // мир крупного телефона: чем больше экран, тем дольше идёт партия без ввода
+  const BIG: MinigameWorld = { w: 430, h: 932 }
+  const FRAME = 16
+
+  /** Сколько идёт партия без единого действия, мс. */
+  function idleMs(step: (dtMs: number) => { over: boolean }): number {
+    let t = 0
+    while (!step(FRAME).over && t < 60_000) t += FRAME
+    return t
+  }
+
+  it('партия без единого действия короче порога: иначе мгновенные поражения фармят звёздочки', () => {
+    const rng = mulberry32(7)
+    const m = config.minigames
+    let flappy = createFlappy(m.flappy, BIG)
+    let runner = createRunner(m.runner, BIG)
+    let snake = createSnake(m.snake, { cols: 16, rows: 35 }, rng)
+    const idle = {
+      flappy: idleMs((dt) => (flappy = stepFlappy(flappy, dt, m.flappy, rng))),
+      runner: idleMs((dt) => (runner = stepRunner(runner, dt, m.runner, rng))),
+      snake: idleMs((dt) => (snake = stepSnake(snake, dt, m.snake, rng))),
+    }
+    for (const [game, ms] of Object.entries(idle)) {
+      expect(ms, game).toBeLessThan(config.shop.playMinMs)
+    }
   })
 })

@@ -48,10 +48,20 @@ export function recordMinigameScore(
 }
 
 /**
- * За саму доигранную партию — звёздочки в кошелёк, без условий
- * (config.shop.playStars). Выход посреди партии сюда не доходит:
- * награду применяет usePet только на финише.
+ * Считается ли партия сыгранной: она шла не меньше config.shop.playMinMs.
+ * Мгновенное поражение не должно платить то же, что настоящая партия —
+ * иначе звёздочки и опыт дружбы фармятся за секунды. Рекорд — всегда рекорд,
+ * от длительности не зависит.
  */
-export function earnPartyStars(state: PetState, config: GameConfig): PetState {
-  return earnStars(state, config.shop.playStars)
+export function partyCounts(durationMs: number, config: GameConfig): boolean {
+  return durationMs >= config.shop.playMinMs
+}
+
+/**
+ * За сыгранную партию — звёздочки в кошелёк (config.shop.playStars).
+ * Выход посреди партии сюда не доходит: награду применяет usePet только
+ * на финише; слишком короткая партия возвращает состояние как есть.
+ */
+export function earnPartyStars(state: PetState, durationMs: number, config: GameConfig): PetState {
+  return partyCounts(durationMs, config) ? earnStars(state, config.shop.playStars) : state
 }

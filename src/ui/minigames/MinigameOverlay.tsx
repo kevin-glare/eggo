@@ -21,6 +21,8 @@ export interface MinigameResultView {
   bonus: number
   /** всего звёздочек за партию: за саму игру + за рекорд */
   stars: number
+  /** партия шла не меньше config.shop.playMinMs и платит сама; false — короче, только рекорд */
+  counted: boolean
 }
 
 interface MinigameOverlayProps {
@@ -164,6 +166,7 @@ export default function MinigameOverlay({
               <p className="mg-note">{str.mgBest(best)}</p>
             ) : null}
             {result.stars > 0 && <p className="mg-note">{str.mgStars(result.stars)}</p>}
+            {!result.counted && <p className="mg-note">{str.mgTooShort(Math.ceil(config.shop.playMinMs / 1000))}</p>}
             {result.bonus > 0 && <p className="mg-note">{str.mgBonus(result.bonus)}</p>}
             <p className="mg-note">{str.mgGameOver}</p>
             <button type="button" className="mg-btn" onClick={restart}>
