@@ -51,6 +51,24 @@ describe('runPushCron', () => {
     expect(db.sent.has('7:critical')).toBe(true)
   })
 
+  it('награда дня не забрана, у игрока вечер → одно напоминание за сутки', async () => {
+    const db = new FakeDb([
+      { telegram_id: 7, save_json: serialize(hatchedPet(config, { lastTickAt: Date.now(), daily: null })), push_enabled: 1, utc_offset: utcOffsetWithLocalHour(19), last_seen_at: Date.now() - HOUR },
+    ])
+    db.sent.set('7:grown:baby', 1)
+    const fetchMock = botFetch(true)
+    vi.stubGlobal('fetch', fetchMock)
+
+    await runPushCron(db, BOT_TOKEN)
+    await runPushCron(db, BOT_TOKEN)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { text: string }
+    // дня в сейве нет: воркер сам заводит сегодняшний набор по местному времени игрока
+    expect(body.text).toContain('осталось 3 задания')
+    expect(db.sent.has('7:dailyQuests')).toBe(true)
+  })
+
   it('свежая отметка «в беде» (кулдаун 6 ч) и поздравленное взросление → молчим', async () => {
     const db = new FakeDb([
       { telegram_id: 7, save_json: hungryPetSave(), push_enabled: 1, utc_offset: utcOffsetWithLocalHour(14), last_seen_at: Date.now() - HOUR },

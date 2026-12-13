@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG, type GameConfig } from '../src/game/config'
-import { claimReward, dayKey, ensureDaily, recordQuest, rollQuests, ALL_QUESTS, type QuestId } from '../src/game/quests'
+import { claimReward, dayKey, dayKeyAt, ensureDaily, ensureDailyAt, recordQuest, rollQuests, ALL_QUESTS, type QuestId } from '../src/game/quests'
 import { deserialize, serialize } from '../src/game/storage'
 import { hatchedPet, makePet, TEST_APPEARANCE } from './helpers'
 
@@ -17,6 +17,29 @@ describe('dayKey', () => {
     const after = dayKey(Date.UTC(2026, 4, 11, 0, 0, 1))
     expect(after).not.toBe(before)
     expect(after).toBe('2026-05-11')
+  })
+})
+
+describe('день по смещению игрока — для воркера без локального времени', () => {
+  const NOW = Date.UTC(2026, 0, 1, 22, 30)
+
+  it('dayKeyAt: Москва (UTC+3) уже завтра, Нью-Йорк (UTC−5) ещё вчера', () => {
+    expect(dayKeyAt(NOW, 180)).toBe('2026-01-02')
+    // 01:30 UTC — ещё 31-е в Нью-Йорке (UTC−5)
+    expect(dayKeyAt(Date.UTC(2026, 0, 1, 1, 30), -300)).toBe('2025-12-31')
+    expect(dayKeyAt(NOW, 0)).toBe('2026-01-01')
+  })
+
+  it('ensureDailyAt: вчерашний по месту игрока набор переразыгран, прогресс и награда сброшены', () => {
+    const today = ensureDailyAt(hatchedPet(DEFAULT_CONFIG), DEFAULT_CONFIG, NOW, 0)
+    expect(today.daily?.day).toBe('2026-01-01')
+    const stale = { ...today, daily: { day: '2026-01-01', quests: ['feed' as const, 'play' as const, 'wash' as const], progress: [3, 3, 3], claimed: true } }
+    const moscow = ensureDailyAt(stale, DEFAULT_CONFIG, NOW, 180)
+    expect(moscow.daily?.day).toBe('2026-01-02')
+    expect(moscow.daily?.progress).toEqual([0, 0, 0])
+    expect(moscow.daily?.claimed).toBe(false)
+    // тот же день — состояние как есть
+    expect(ensureDailyAt(today, DEFAULT_CONFIG, NOW, 0)).toBe(today)
   })
 })
 

@@ -32,10 +32,18 @@ export interface DailyQuests {
 
 /** Ключ дня по локальному времени: 'YYYY-MM-DD'. */
 export function dayKey(now: number): string {
-  const d = new Date(now)
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const date = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${month}-${date}`
+  return dayKeyAt(now, -new Date(now).getTimezoneOffset())
+}
+
+/**
+ * Ключ дня по смещению к востоку от UTC (минуты) — местный день игрока
+ * там, где нет его локального времени: воркер считает в UTC.
+ */
+export function dayKeyAt(now: number, utcOffsetMin: number): string {
+  const d = new Date(now + utcOffsetMin * 60_000)
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const date = String(d.getUTCDate()).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${month}-${date}`
 }
 
 /** Детерминированный выбор count уникальных заданий для дня. */
@@ -56,7 +64,15 @@ export function rollQuests(day: string, count: number): QuestId[] {
  * день переразыгрываются, сегодняшний — возвращаются как есть.
  */
 export function ensureDaily(state: PetState, config: GameConfig, now: number): PetState {
-  const today = dayKey(now)
+  return ensureDailyAt(state, config, now, -new Date(now).getTimezoneOffset())
+}
+
+/**
+ * То же для дня по смещению игрока (минуты к востоку от UTC): так воркер
+ * заводит сегодняшний набор, не зная локального времени игрока.
+ */
+export function ensureDailyAt(state: PetState, config: GameConfig, now: number, utcOffsetMin: number): PetState {
+  const today = dayKeyAt(now, utcOffsetMin)
   if (state.daily !== null && state.daily.day === today) return state
   const quests = rollQuests(today, config.quests.count)
   return { ...state, daily: { day: today, quests, progress: quests.map(() => 0), claimed: false } }

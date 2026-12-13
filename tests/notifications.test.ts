@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CONFIG, DAY, HOUR, MINUTE } from '../src/game/config'
+import { DEFAULT_CONFIG, DAY, HOUR, MINUTE, type GameConfig } from '../src/game/config'
 import { isQuietHour, pendingNotifications, userLocalHour, type SentNotifications } from '../src/game/notifications'
 import { hatchedPet, makePet } from './helpers'
 
@@ -43,6 +43,65 @@ describe('pendingNotifications — инструкция «что делать»'
     expect(slept).toContain('«Разбудить»')
     const sleepy = pendingNotifications(hatchedPet(config, {}, { energy: 30 }), NOW, config, NOW - HOUR, GROWN_SEEN, DAY_HOUR)[0]?.text ?? ''
     expect(sleepy).toContain('«Спать»')
+  })
+})
+
+describe('pendingNotifications — «награда дня»', () => {
+  const EVENING = DEFAULT_CONFIG.notifications.dailyReminderHour ?? 19
+  /** Задания дня (цели 3 / 2 / 2) с прогрессом; награда не забрана. */
+  const withDaily = (progress: number[], claimed = false) =>
+    hatchedPet(config, { daily: { day: '1970-01-05', quests: ['feed', 'play', 'wash'], progress, claimed } })
+  const SEEN: SentNotifications = { 'grown:baby': 1 }
+  const reminder = (pet: ReturnType<typeof hatchedPet>, hour: number, lastSeenAt = NOW - HOUR, sent: SentNotifications = SEEN) =>
+    pendingNotifications(pet, NOW, config, lastSeenAt, sent, hour).find((n) => n.kind === 'dailyQuests') ?? null
+
+  it('не выполнены — сколько осталось, что сгорит и что делать', () => {
+    const push = reminder(withDaily([3, 1, 0]), EVENING)
+    expect(push?.text).toContain('осталось 2 задания')
+    expect(push?.text).toContain(`${config.shop.questStars}⭐`)
+    expect(push?.text).toContain('Что делать:')
+    expect(reminder(withDaily([3, 2, 0]), EVENING)?.text).toContain('осталось 1 задание')
+  })
+
+  it('выполнены, но не забраны — зовём забирать кнопкой панели', () => {
+    const push = reminder(withDaily([3, 2, 2]), EVENING)
+    expect(push?.text).toContain('Задания дня выполнены')
+    expect(push?.text).toContain('«Забрать»')
+  })
+
+  it('забрана — молчим; дня ещё нет или питомец не назван — тоже', () => {
+    expect(reminder(withDaily([3, 2, 2], true), EVENING)).toBeNull()
+    expect(reminder(hatchedPet(config, { daily: null }), EVENING)).toBeNull()
+    expect(reminder(hatchedPet(config, { name: null, daily: withDaily([0, 0, 0]).daily }), EVENING)).toBeNull()
+  })
+
+  it('окно: с вечернего часа и до тихих часов', () => {
+    const pet = withDaily([0, 0, 0])
+    expect(reminder(pet, EVENING - 1)).toBeNull()
+    expect(reminder(pet, EVENING)).not.toBeNull()
+    expect(reminder(pet, config.notifications.quietHours.from)).toBeNull()
+  })
+
+  it('игрок в приложении — молчим: он всё видит сам', () => {
+    expect(reminder(withDaily([0, 0, 0]), EVENING, NOW - MINUTE)).toBeNull()
+  })
+
+  it('не чаще раза в сутки', () => {
+    const pet = withDaily([0, 0, 0])
+    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - 23 * HOUR })).toBeNull()
+    expect(reminder(pet, EVENING, NOW - HOUR, { ...SEEN, dailyQuests: NOW - DAY })).not.toBeNull()
+  })
+
+  it('выключено: null в конфиге', () => {
+    const off: GameConfig = { ...config, notifications: { ...config.notifications, dailyReminderHour: null } }
+    const list = pendingNotifications(withDaily([0, 0, 0]), NOW, off, NOW - HOUR, SEEN, EVENING)
+    expect(list.some((n) => n.kind === 'dailyQuests')).toBe(false)
+  })
+
+  it('самое последнее по важности — после «скучаем»', () => {
+    const list = pendingNotifications(withDaily([0, 0, 0]), NOW, config, NOW - 30 * HOUR, SEEN, EVENING)
+    expect(list.some((n) => n.kind === 'missYou')).toBe(true)
+    expect(list.at(-1)?.kind).toBe('dailyQuests')
   })
 })
 

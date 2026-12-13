@@ -51,6 +51,38 @@ function withAction(headline: string, action: string): string {
   return `${headline}\n\nЧто делать: ${action}`
 }
 
+/** Русское склонение с числом: 1 задание, 2 задания, 5 заданий. */
+function plural(n: number, one: string, few: string, many: string): string {
+  const ten = n % 10
+  const hundred = n % 100
+  if (ten === 1 && hundred !== 11) return one
+  if (ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14)) return few
+  return many
+}
+
+/**
+ * Напоминание про незабранную награду заданий дня: выполнены — «забери»,
+ * нет — сколько осталось. null — награда забрана, дня ещё нет или питомец
+ * ещё не назван. Расчёт на pet.daily сегодняшнего дня: воркер заводит набор
+ * сам (ensureDailyAt) — так же, как клиент каждым тиком.
+ */
+export function dailyQuestReminder(pet: PetState, config: GameConfig): string | null {
+  const daily = pet.daily
+  if (daily === null || daily.claimed || pet.name === null) return null
+  const reward = `${config.shop.questStars}⭐`
+  const left = daily.quests.filter((q, i) => (daily.progress[i] ?? 0) < config.quests.targets[q]).length
+  if (left === 0) {
+    return withAction(
+      `🎁 Задания дня выполнены — награда ${reward} сгорит в полночь!`,
+      'открой Eggo и нажми «Забрать» в панели заданий',
+    )
+  }
+  return withAction(
+    `⭐ До полуночи сгорит награда дня (${reward}): осталось ${left} ${plural(left, 'задание', 'задания', 'заданий')}`,
+    'загляни в Eggo — выполни задания и забери награду',
+  )
+}
+
 function cooldownPassed(sent: SentNotifications, kind: string, nowMs: number, cooldownMs: number): boolean {
   const sentAt = sent[kind]
   return sentAt === undefined || nowMs - sentAt >= cooldownMs
@@ -210,6 +242,21 @@ export function pendingNotifications(
       ),
       delivery: quiet ? 'hold' : 'now',
     })
+  }
+
+  // «награда дня»: вечером, до тихих часов, — про незабранные задания, пока
+  // в полночь набор не переразыгрался. Последнее по важности: остальное —
+  // про состояние питомца, это — про награду. Кто в приложении, всё видит сам
+  const reminderHour = config.notifications.dailyReminderHour
+  if (
+    !active &&
+    reminderHour !== null &&
+    localHour >= reminderHour &&
+    !quiet &&
+    cooldownPassed(sent, 'dailyQuests', nowMs, config.notifications.dailyReminderCooldownMs)
+  ) {
+    const text = dailyQuestReminder(pet, config)
+    if (text !== null) result.push({ kind: 'dailyQuests', text, delivery: 'now' })
   }
 
   return result

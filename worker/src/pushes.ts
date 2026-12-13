@@ -1,5 +1,6 @@
 import { DEFAULT_CONFIG } from '../../src/game/config'
 import { pendingNotifications, userLocalHour } from '../../src/game/notifications'
+import { ensureDailyAt } from '../../src/game/quests'
 import { catchUp, deserialize } from '../../src/game/storage'
 import { fetchPushTargets, fetchSentMap, markNotificationSent, setBotBlocked, type D1Database } from './repo'
 import { FALLBACK_APPEARANCE } from './sync'
@@ -24,7 +25,9 @@ export async function runPushCron(db: D1Database, botToken: string): Promise<voi
     const nowMs = Date.now()
     const sent = await fetchSentMap(db, target.telegram_id)
     const pending = pendingNotifications(
-      catchUp(pet, nowMs, DEFAULT_CONFIG),
+      // задания — уже сегодняшнего дня по местному времени игрока: так воркер
+      // видит, забрана ли награда дня, не зная его локального времени
+      ensureDailyAt(catchUp(pet, nowMs, DEFAULT_CONFIG), DEFAULT_CONFIG, nowMs, target.utc_offset),
       nowMs,
       DEFAULT_CONFIG,
       target.last_seen_at,

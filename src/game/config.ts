@@ -251,6 +251,10 @@ export interface GameConfig {
     activityWindowMs: number
     /** тихие часы по местному времени игрока: часы с from (включительно) до to; окно может переходить через полночь */
     quietHours: { from: number; to: number }
+    /** «награда дня»: с этого местного часа и до начала тихих часов напомнить про незабранные задания дня — в полночь набор переразыгрывается. Час не раньше начала тихих часов, иначе окна не остаётся; null — выключено */
+    dailyReminderHour: number | null
+    /** «награда дня»: пауза между напоминаниями — не короче окна, иначе за один вечер придёт два */
+    dailyReminderCooldownMs: number
   }
   /** «Ушёл искать нового хозяина»: пороги отсутствия игрока. Отсутствие —
    *  реальное время (последний тик), timeScale его не ускоряет */
@@ -444,6 +448,9 @@ export const DEFAULT_CONFIG: GameConfig = {
     activityWindowMs: 10 * MINUTE,
     // не будим игрока с 22:00 до 9:00 по его часам
     quietHours: { from: 22, to: 9 },
+    // награда дня: вечером с 19:00 и до тихих часов, не чаще раза в сутки
+    dailyReminderHour: 19,
+    dailyReminderCooldownMs: DAY,
   },
   // питомец уходит после недели без визита; предупреждаем пушами на 5-й и 6-й день
   runaway: { afterMs: 7 * DAY, warnAfterMs: 5 * DAY, finalWarnAfterMs: 6 * DAY, awayToastAfterMs: 2 * DAY },
