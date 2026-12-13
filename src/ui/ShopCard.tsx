@@ -41,6 +41,8 @@ export default function ShopCard({ art, title, desc, badge, owned = false, owned
       <div className="shop-card-body">
         <p className="shop-card-name">{title}</p>
         {row && desc && <p className="shop-card-desc">{desc}</p>}
+        {/* в плитке описания нет — пользу блюда читает скринридер */}
+        {!row && desc && <p className="sr-only">{desc}</p>}
       </div>
       <div className="shop-card-foot">{children}</div>
     </div>

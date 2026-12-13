@@ -457,7 +457,7 @@ export default function MenuScreen({
                                 key={it.id}
                                 art={<ItemPreview item={it} stage={pet.stage} appearance={pet.appearance} />}
                                 title={card?.title ?? it.id}
-                                desc={card?.desc}
+                                desc={it.kind === 'dish' ? str.dishBonusDesc(it.bonusPerFood ?? 0) : card?.desc}
                                 badge={it.kind === 'dish' && it.bonusPerFood ? `+${it.bonusPerFood} 🍔` : undefined}
                                 owned={owned}
                                 ownedLabel={str.shopOwned}

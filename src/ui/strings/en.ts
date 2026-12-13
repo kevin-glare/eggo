@@ -263,6 +263,8 @@ export const en: Strings = {
     'dec-whale': { title: 'Whale', desc: 'Surfaces in the sea and spouts water' },
     'dec-boat': { title: 'Sailboat', desc: 'Rocks on the waves with a pennant and foam' },
   } as Record<string, { title: string; desc?: string }>,
+  /** dish benefit: lives in the tile tooltip and is read by screen readers; the «+N» badge is the visual part */
+  dishBonusDesc: (n: number) => `Next feeding: +${n} fullness for every caught bite`,
   wear: 'Wear',
   remove: 'Remove',
 

@@ -147,6 +147,13 @@ describe('activateItem', () => {
 })
 
 describe('каталог магазина', () => {
+  it('внутри вида товары идут по возрастанию цены — так стоят карточки', () => {
+    for (const kind of ['dish', 'accessory', 'decor'] as const) {
+      const prices = DEFAULT_CONFIG.shop.items.filter((it) => it.kind === kind).map((it) => it.price)
+      expect([...prices].sort((a, b) => a - b)).toEqual(prices)
+    }
+  })
+
   it('у каждого товара своя опора: слот аксессуара, слот декора, бонус блюда', () => {
     for (const item of DEFAULT_CONFIG.shop.items) {
       expect(item.price, item.id).toBeGreaterThan(0)

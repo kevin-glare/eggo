@@ -388,6 +388,9 @@ function drawAccessory(
 ): void {
   const kind = accessory.replace(/^acc-/, '')
   const topY = cy - ry
+  // стили аксессуара (lineWidth, strokeStyle, lineCap) не должны доживать
+  // до следующих слоёв кадра: сцена и темы рисуются после питомца
+  ctx.save()
   ctx.lineWidth = 3
   ctx.strokeStyle = p.outline
   switch (kind) {
@@ -588,14 +591,17 @@ function drawAccessory(
       const hw = rx * 0.36
       const h = ry * 0.6
       const base = cy - ry * Math.sqrt(1 - 0.36 ** 2)
+      const cone = () => {
+        ctx.beginPath()
+        ctx.moveTo(-hw, base)
+        ctx.lineTo(0, base - h)
+        ctx.lineTo(hw, base)
+        const phi = Math.asin(0.36)
+        ctx.ellipse(0, cy, rx, ry, 0, -Math.PI / 2 + phi, -Math.PI / 2 - phi, true)
+        ctx.closePath()
+      }
       ctx.fillStyle = '#ff7a59'
-      ctx.beginPath()
-      ctx.moveTo(-hw, base)
-      ctx.lineTo(0, base - h)
-      ctx.lineTo(hw, base)
-      const phi = Math.asin(0.36)
-      ctx.ellipse(0, cy, rx, ry, 0, -Math.PI / 2 + phi, -Math.PI / 2 - phi, true)
-      ctx.closePath()
+      cone()
       ctx.fill()
       ctx.save()
       ctx.clip()
@@ -609,6 +615,10 @@ function drawAccessory(
         ctx.stroke()
       }
       ctx.restore()
+      // контур конуса: путь пересобран — после clip-restore путь полос умер
+      ctx.strokeStyle = p.outline
+      ctx.lineWidth = 3
+      cone()
       ctx.stroke()
       ctx.fillStyle = '#ff8fc0'
       ctx.beginPath()
@@ -767,6 +777,7 @@ function drawAccessory(
     default:
       break
   }
+  ctx.restore()
 }
 
 /** Четырёхлучевой блик — звёздочка с вогнутыми сторонами. */
