@@ -280,18 +280,21 @@ function drawFeastIcon(ctx: CanvasRenderingContext2D): void {
   foodGloss(ctx, -18, -10, 20)
 }
 
-/** Габариты иконок уже отрисованными — по ним плитка вписывает в поле. */
-export const FOOD_BOUNDS: Record<string, { w: number; h: number }> = {
-  'dish-cake': { w: 46, h: 48 },
-  'dish-icecream': { w: 30, h: 70 },
-  'dish-pizza': { w: 42, h: 46 },
-  'dish-feast': { w: 58, h: 30 },
+/** Габариты иконок относительно точки опоры (слева/справа/сверху/снизу).
+ *  У рожка и ломтика низ ниже опоры — габариты это учитывают, иконка
+ *  вписывается в поле целиком, без обрезки. */
+export const FOOD_BOUNDS: Record<string, { left: number; right: number; top: number; bottom: number }> = {
+  'dish-cake': { left: -24, right: 24, top: -47, bottom: 3 },
+  'dish-icecream': { left: -16, right: 16, top: -46, bottom: 31 },
+  'dish-pizza': { left: -22, right: 22, top: -18, bottom: 29 },
+  'dish-feast': { left: -30, right: 30, top: -27, bottom: 15 },
 }
 
 /**
- * Иконка блюда для карточки магазина: вписана в поле w×h, точка опоры у
- * нижнего края; фон и подсветку даёт плитка. Неизвестное блюдо рисуется
- * печеньем-заглушкой — каталог и арт не обязаны совпадать.
+ * Иконка блюда для карточки магазина: вписана в поле w×h — центр габаритов
+ * по середине плитки, низ габаритов у нижнего края; фон и подсветку даёт
+ * плитка. Неизвестное блюдо рисуется печеньем-заглушкой — каталог и арт
+ * не обязаны совпадать.
  */
 export function drawFoodIcon(ctx: CanvasRenderingContext2D, w: number, h: number, id: string): void {
   const draw: Record<string, (ctx: CanvasRenderingContext2D) => void> = {
@@ -300,10 +303,10 @@ export function drawFoodIcon(ctx: CanvasRenderingContext2D, w: number, h: number
     'dish-pizza': drawPizzaIcon,
     'dish-feast': drawFeastIcon,
   }
-  const b = FOOD_BOUNDS[id] ?? { w: 40, h: 40 }
-  const s = Math.min((h - 14) / b.h, (w - 10) / b.w)
+  const b = FOOD_BOUNDS[id] ?? { left: -15, right: 15, top: -25, bottom: 1 }
+  const s = Math.min((w - 8) / (b.right - b.left), (h - 10) / (b.bottom - b.top))
   ctx.save()
-  ctx.translate(w / 2, h * 0.88)
+  ctx.translate(w / 2 - ((b.left + b.right) / 2) * s, h * 0.94 - b.bottom * s)
   ctx.scale(s, s)
   ;(draw[id] ?? drawFallbackIcon)(ctx)
   ctx.restore()

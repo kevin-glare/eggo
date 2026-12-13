@@ -576,21 +576,16 @@ function drawFlowerDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number
     ctx.ellipse(x + b.dx + 4, ly, 5, 2, -0.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  // венчики: задний ряд лепестков темнее, передний светлее — объём без контура
+  // венчики: ровные круглые лепестки в два ряда, сверху золотая серединка
   for (const b of blooms) {
     const cy = baseY - b.h
-    for (const [fill, turn, dist, r] of [
-      [b.dark, 0, b.r * 0.8, b.r * 0.6],
-      [b.base, Math.PI / 7, b.r * 0.75, b.r * 0.52],
-      [b.light, Math.PI / 3.5, b.r * 0.6, b.r * 0.4],
-    ] as [string, number, number, number][]) {
-      ctx.fillStyle = fill
-      for (let i = 0; i < 7; i++) {
-        const ang = (Math.PI * 2 * i) / 7 + turn
-        ctx.beginPath()
-        ctx.ellipse(b.top + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, r, r * 0.72, ang, 0, Math.PI * 2)
-        ctx.fill()
-      }
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6 + Math.PI / 6
+      decorBall(ctx, b.top + Math.cos(ang) * b.r * 0.78, cy + Math.sin(ang) * b.r * 0.78, b.r * 0.52, b.base, b.dark, b.dark)
+    }
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6
+      decorBall(ctx, b.top + Math.cos(ang) * b.r * 0.72, cy + Math.sin(ang) * b.r * 0.72, b.r * 0.46, b.light, b.base, b.base)
     }
     decorBall(ctx, b.top, cy, b.r * 0.45, '#ffe28a', '#f2b73e', '#c9861e')
     // тычинки
@@ -682,7 +677,7 @@ function drawHouseDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number,
     const t = (now / 3600 + i / 3) % 1
     ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 * (1 - t)).toFixed(3)})`
     ctx.beginPath()
-    ctx.arc(x + 14 + Math.sin(t * 5 + i) * 3, top - 27 - t * 22, 3 + t * 4, 0, Math.PI * 2)
+    ctx.arc(x + 14 + Math.sin(t * 5 + i) * 3, top - 16 - t * 12, 2.5 + t * 3, 0, Math.PI * 2)
     ctx.fill()
   }
   // стены: кремовая штукатурка, темнее к низу
@@ -1097,25 +1092,26 @@ export function drawDecorItem(ctx: CanvasRenderingContext2D, id: string, x: numb
   }
 }
 
-/** Габариты фигуры декора уже отрисованной — для вписывания в плитку
- * магазина; у кита учтён его внутренний масштаб 1.25. */
-const DECOR_BOUNDS: Record<string, { w: number; h: number }> = {
-  'dec-flower': { w: 44, h: 50 },
-  'dec-mushroom': { w: 48, h: 52 },
-  'dec-house': { w: 60, h: 56 },
-  'dec-tree': { w: 44, h: 120 },
-  'dec-boat': { w: 70, h: 66 },
-  'dec-whale': { w: 92, h: 48 },
+/** Габариты фигур относительно точки постановки (слева/справа/сверху/снизу,
+ *  с учётом качания, дыма и внутреннего масштаба кита). По ним иконка
+ *  вписывается в карточку целиком, без обрезки. */
+const DECOR_BOUNDS: Record<string, { left: number; right: number; top: number; bottom: number }> = {
+  'dec-flower': { left: -26, right: 28, top: -50, bottom: 6 },
+  'dec-mushroom': { left: -22, right: 28, top: -44, bottom: 3 },
+  'dec-house': { left: -30, right: 30, top: -62, bottom: 3 },
+  'dec-tree': { left: -26, right: 26, top: -122, bottom: 6 },
+  'dec-boat': { left: -37, right: 37, top: -54, bottom: 10 },
+  'dec-whale': { left: -46, right: 45, top: -45, bottom: 14 },
 }
 
-/** Иконка декора для карточки магазина: предмет вписан в поле w×h,
- * точка опоры у нижнего края. Поле и подсветку даёт плитка (CSS или
- * цветной фон превью). */
+/** Иконка декора для карточки магазина: фигура вписана в поле w×h — центр
+ *  габаритов по середине плитки, низ габаритов у нижнего края. Поле и
+ *  подсветку даёт плитка (CSS или цветной фон превью). */
 export function drawDecorIcon(ctx: CanvasRenderingContext2D, w: number, h: number, id: string, now: number): void {
-  const b = DECOR_BOUNDS[id] ?? { w: 60, h: 60 }
-  const s = Math.min((h - 10) / b.h, (w - 8) / b.w)
+  const b = DECOR_BOUNDS[id] ?? { left: -30, right: 30, top: -60, bottom: 6 }
+  const s = Math.min((w - 8) / (b.right - b.left), (h - 8) / (b.bottom - b.top))
   ctx.save()
-  ctx.translate(w / 2, h * 0.9)
+  ctx.translate(w / 2 - ((b.left + b.right) / 2) * s, h * 0.96 - b.bottom * s)
   ctx.scale(s, s)
   drawDecorItem(ctx, id, 0, 0, now)
   ctx.restore()
