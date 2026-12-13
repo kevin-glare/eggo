@@ -67,6 +67,23 @@ const INK = {
   sprout: '#9ec97f',
 } as const
 
+/** Цвета аксессуаров: общие для всех палитр тел, контур у каждого свой. */
+const GEAR = {
+  capLight: '#6aa3f0',
+  cap: '#3f7bd9',
+  capDark: '#2a5cae',
+  scarf: '#e2493f',
+  scarfLight: '#f47b6e',
+  scarfDark: '#b9342e',
+  scarfStripe: 'rgba(255, 224, 205, 0.5)',
+  goldLight: '#ffe59a',
+  gold: '#f2c14e',
+  goldDark: '#c98a24',
+  gem: '#e0483e',
+  gemBlue: '#5aa2f0',
+  glass: '#2b2135',
+} as const
+
 /** Анимируемые параметры существа — их твинит GSAP, читает рендер-цикл. */
 export interface PetVisualState {
   squash: number
@@ -346,13 +363,14 @@ function drawCreature(
   if (mood === 'sick') drawSweat(ctx, rx * 0.6, cy - ry * 0.85, tMs)
   if (v.dizzy > 0.02) drawDizzyStars(ctx, cy, ry, tMs, v.dizzy)
   drawFlies(ctx, cy, ry, dirtLevel, dirtAlpha, tMs)
-  for (const acc of accessories) drawAccessory(ctx, d, rx, ry, cy, faceScale, p, acc)
+  for (const acc of accessories) drawAccessory(ctx, d, rx, ry, cy, faceScale, p, acc, tMs)
 }
 
 /**
  * Аксессуар поверх существа: id из config.shop.items ('acc-cap' → 'cap').
  * Координаты локальные — начало в точке контакта с землёй, рисуется
  * последним, поверх лица: очки обрамляют глаза, кепка сидит на макушке.
+ * tMs — для живых мелочей (кисточки шарфа, блик на короне).
  */
 function drawAccessory(
   ctx: CanvasRenderingContext2D,
@@ -363,6 +381,7 @@ function drawAccessory(
   faceScale: number,
   p: PetPalette,
   accessory: string,
+  tMs: number,
 ): void {
   const kind = accessory.replace(/^acc-/, '')
   const topY = cy - ry
@@ -370,93 +389,216 @@ function drawAccessory(
   ctx.strokeStyle = p.outline
   switch (kind) {
     case 'cap': {
-      // кепка: полусфера на макушке, козырёк, пуговка
-      ctx.fillStyle = '#e0533f'
+      // кепка: купол по дуге макушки, козырёк вперёд, швы и пуговка
+      const hw = rx * 0.62
+      const baseY = cy - ry * Math.sqrt(1 - 0.62 ** 2)
+      const domeH = ry * 0.46
+      const sag = ry * 0.055
+      const bw = rx * 0.7
+      ctx.fillStyle = GEAR.capDark
       ctx.beginPath()
-      ctx.ellipse(0, topY + ry * 0.16, rx * 0.72, ry * 0.36, 0, Math.PI, Math.PI * 2)
+      ctx.moveTo(-bw, baseY)
+      ctx.quadraticCurveTo(0, baseY + sag * 2, bw, baseY)
+      ctx.quadraticCurveTo(bw * 0.85, baseY + sag + ry * 0.1, 0, baseY + sag + ry * 0.14)
+      ctx.quadraticCurveTo(-bw * 0.85, baseY + sag + ry * 0.1, -bw, baseY)
       ctx.closePath()
       ctx.fill()
       ctx.stroke()
-      ctx.fillStyle = '#c8402e'
+      const dome = ctx.createLinearGradient(-hw * 0.6, baseY - domeH, hw * 0.7, baseY + sag)
+      dome.addColorStop(0, GEAR.capLight)
+      dome.addColorStop(0.6, GEAR.cap)
+      dome.addColorStop(1, GEAR.capDark)
+      ctx.fillStyle = dome
       ctx.beginPath()
-      ctx.ellipse(0, topY + ry * 0.16, rx * 0.88, ry * 0.13, 0, 0, Math.PI)
+      ctx.moveTo(-hw, baseY)
+      ctx.ellipse(0, baseY, hw, domeH, 0, Math.PI, Math.PI * 2)
+      ctx.quadraticCurveTo(0, baseY + sag * 2, -hw, baseY)
       ctx.closePath()
       ctx.fill()
       ctx.stroke()
-      ctx.fillStyle = '#f2c14e'
+      ctx.strokeStyle = GEAR.capDark
+      ctx.lineWidth = 1.6
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(0, baseY - domeH)
+        ctx.quadraticCurveTo(side * hw * 0.16, baseY - domeH * 0.45, side * hw * 0.42, baseY + sag * 0.9)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = p.outline
+      ctx.lineWidth = 2.5
+      ctx.fillStyle = GEAR.capDark
       ctx.beginPath()
-      ctx.arc(0, topY - ry * 0.18, 4, 0, Math.PI * 2)
+      ctx.arc(0, baseY - domeH, ry * 0.055, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
       break
     }
     case 'crown': {
-      // корона: зубцы на макушке, камушек по центру
-      const baseY = topY + 5
-      const w = rx * 0.42
-      const h = ry * 0.3
-      ctx.fillStyle = '#f2c14e'
+      // корона: зубцы над макушкой, основание повторяет дугу головы, камни и блик
+      const w = rx * 0.66
+      const arcY = (x: number) => cy - ry * Math.sqrt(1 - (x / rx) ** 2)
+      const gold = ctx.createLinearGradient(0, topY - ry * 0.34, 0, topY + ry * 0.05)
+      gold.addColorStop(0, GEAR.goldLight)
+      gold.addColorStop(0.55, GEAR.gold)
+      gold.addColorStop(1, GEAR.goldDark)
+      ctx.fillStyle = gold
       ctx.beginPath()
-      ctx.moveTo(-w, baseY)
-      ctx.lineTo(-w, baseY - h * 0.6)
-      ctx.lineTo(-w * 0.45, baseY - h * 0.75)
-      ctx.lineTo(0, baseY - h)
-      ctx.lineTo(w * 0.45, baseY - h * 0.75)
-      ctx.lineTo(w, baseY - h * 0.6)
-      ctx.lineTo(w, baseY)
+      ctx.moveTo(-w, arcY(-w))
+      ctx.lineTo(-w, topY - ry * 0.1)
+      ctx.lineTo(-w * 0.76, topY + ry * 0.02)
+      ctx.lineTo(-w * 0.5, topY - ry * 0.2)
+      ctx.lineTo(-w * 0.25, topY - ry * 0.045)
+      ctx.lineTo(0, topY - ry * 0.34)
+      ctx.lineTo(w * 0.25, topY - ry * 0.045)
+      ctx.lineTo(w * 0.5, topY - ry * 0.2)
+      ctx.lineTo(w * 0.76, topY + ry * 0.02)
+      ctx.lineTo(w, topY - ry * 0.1)
+      ctx.lineTo(w, arcY(w))
+      const phi = Math.asin(w / rx)
+      ctx.ellipse(0, cy, rx, ry, 0, -Math.PI / 2 + phi, -Math.PI / 2 - phi, true)
       ctx.closePath()
       ctx.fill()
       ctx.stroke()
-      ctx.fillStyle = '#e0533f'
+      // ободок над дугой головы
+      ctx.strokeStyle = GEAR.goldDark
+      ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.arc(0, baseY - h * 0.18, 3.5, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.moveTo(-w * 0.94, arcY(w * 0.94) - ry * 0.07)
+      ctx.quadraticCurveTo(0, topY - ry * 0.36, w * 0.94, arcY(w * 0.94) - ry * 0.07)
+      ctx.stroke()
+      // камни: красный по центру, синие на боковых зубцах, шарики на крайних
+      const gem = (x: number, y: number, r: number, color: string) => {
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(x, y, r, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.strokeStyle = GEAR.goldDark
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+      }
+      gem(0, topY - ry * 0.125, ry * 0.07, GEAR.gem)
+      for (const side of [-1, 1]) {
+        gem(side * w * 0.5, topY - ry * 0.13, ry * 0.052, GEAR.gemBlue)
+        gem(side * w, topY - ry * 0.1, ry * 0.04, GEAR.goldLight)
+      }
+      // блик перекатывается по зубцам: полпериода слева, полпериода справа
+      const phase = ((tMs / 2600) % 1 + 1) % 1
+      const local = (phase % 0.5) / 0.5
+      drawSparkle(ctx, (phase < 0.5 ? -1 : 1) * w * 0.5, topY - ry * 0.3, ry * 0.13 * Math.sin(local * Math.PI), 1)
       break
     }
     case 'glasses': {
-      // очки: два кольца вокруг глаз, переносица и дужки
+      // очки: два кольца вокруг глаз с бликом стекла, переносица и дужки
       const ey = cy + d.eyeDY
       const ex = d.eyeDX * faceScale
-      ctx.strokeStyle = '#2b2135'
-      ctx.lineWidth = 3.5
+      const lensR = d.eyeR + 4.5
+      ctx.fillStyle = 'rgba(200, 232, 255, 0.2)'
       for (const side of [-1, 1]) {
         ctx.beginPath()
-        ctx.arc(side * ex, ey, d.eyeR + 4.5, 0, Math.PI * 2)
-        ctx.stroke()
+        ctx.arc(side * ex, ey, lensR, 0, Math.PI * 2)
+        ctx.fill()
       }
+      ctx.strokeStyle = GEAR.glass
+      ctx.lineWidth = 3.5
       ctx.beginPath()
-      ctx.moveTo(-ex + d.eyeR + 4.5, ey)
-      ctx.lineTo(ex - d.eyeR - 4.5, ey)
-      ctx.moveTo(ex + d.eyeR + 4.5, ey)
+      ctx.moveTo(-ex + lensR, ey)
+      ctx.lineTo(ex - lensR, ey)
+      ctx.moveTo(ex + lensR, ey)
       ctx.lineTo(rx * 0.95, ey - 2)
-      ctx.moveTo(-ex - d.eyeR - 4.5, ey)
+      ctx.moveTo(-ex - lensR, ey)
       ctx.lineTo(-rx * 0.95, ey - 2)
       ctx.stroke()
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.arc(side * ex, ey, lensR, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.arc(side * ex, ey, lensR - 2.5, Math.PI * 1.12, Math.PI * 1.42)
+        ctx.stroke()
+      }
       break
     }
     case 'bandana': {
-      // шарф: полоса по нижней части тела (клип в силуэт) + узелок сбоку
+      // шарф: длинный конец свисает из-под витка, широкий виток огибает шею
+      const top = cy + ry * 0.56
+      const h = ry * 0.24
+      const dip = ry * 0.09
+      const tx = rx * 0.66
+      const tw = rx * 0.2
+      const tailBottom = -ry * 0.04
+      const sway = Math.sin(tMs / 650) * rx * 0.035
+      ctx.fillStyle = GEAR.scarfDark
+      ctx.beginPath()
+      ctx.moveTo(tx - tw / 2, top)
+      ctx.lineTo(tx + tw / 2, top)
+      ctx.lineTo(tx + tw / 2 + rx * 0.06 + sway, tailBottom)
+      ctx.lineTo(tx - tw / 2 + rx * 0.06 + sway, tailBottom)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      // кисточки на конце
+      ctx.lineWidth = 2.5
+      for (let i = 0; i < 3; i++) {
+        const fx = tx - tw / 2 + rx * 0.06 + sway + (tw / 3) * (i + 0.5)
+        ctx.beginPath()
+        ctx.moveTo(fx, tailBottom)
+        ctx.lineTo(fx + sway * 0.6, tailBottom + ry * 0.07)
+        ctx.stroke()
+      }
       ctx.save()
       ctx.beginPath()
       ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2)
       ctx.clip()
-      ctx.fillStyle = '#3f7bd9'
-      ctx.fillRect(-rx, cy + ry * 0.52, rx * 2, ry * 0.2)
-      ctx.restore()
+      const knit = ctx.createLinearGradient(0, top - dip, 0, top + h + dip)
+      knit.addColorStop(0, GEAR.scarfLight)
+      knit.addColorStop(0.45, GEAR.scarf)
+      knit.addColorStop(1, GEAR.scarfDark)
+      ctx.fillStyle = knit
       ctx.beginPath()
-      ctx.moveTo(rx * 0.55, cy + ry * 0.55)
-      ctx.lineTo(rx * 0.98, cy + ry * 0.72)
-      ctx.lineTo(rx * 0.72, cy + ry * 0.84)
+      ctx.moveTo(-rx, top)
+      ctx.quadraticCurveTo(0, top + dip * 2, rx, top)
+      ctx.lineTo(rx, top + h)
+      ctx.quadraticCurveTo(0, top + h + dip * 2, -rx, top + h)
       ctx.closePath()
-      ctx.fillStyle = '#3f7bd9'
       ctx.fill()
-      ctx.strokeStyle = p.outline
+      ctx.lineWidth = 3
       ctx.stroke()
+      // полоски вязки
+      ctx.strokeStyle = GEAR.scarfStripe
+      ctx.lineWidth = 2
+      for (const k of [0.38, 0.72]) {
+        ctx.beginPath()
+        ctx.moveTo(-rx, top + h * k)
+        ctx.quadraticCurveTo(0, top + h * k + dip * 2, rx, top + h * k)
+        ctx.stroke()
+      }
+      ctx.restore()
       break
     }
     default:
       break
   }
+}
+
+/** Четырёхлучевой блик — звёздочка с вогнутыми сторонами. */
+function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number): void {
+  if (r <= 0.05) return
+  ctx.save()
+  ctx.globalAlpha *= Math.max(0, Math.min(1, alpha))
+  ctx.fillStyle = '#fffbe6'
+  ctx.beginPath()
+  ctx.moveTo(x, y - r)
+  ctx.quadraticCurveTo(x, y, x + r, y)
+  ctx.quadraticCurveTo(x, y, x, y + r)
+  ctx.quadraticCurveTo(x, y, x - r, y)
+  ctx.quadraticCurveTo(x, y, x, y - r)
+  ctx.fill()
+  ctx.restore()
 }
 
 /** Цвета грязи: бурые и зеленоватые пятна + тёмные мухи. */

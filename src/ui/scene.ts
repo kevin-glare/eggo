@@ -435,13 +435,75 @@ export function drawScene(
 }
 
 const DECOR_INK = '#3a2a4a'
-const DECOR_WOOD = '#b5793f'
 const DECOR_WOOD_DARK = '#8a5a2a'
+const DECOR_LEAF_DARK = '#3d8f4e'
+
+/**
+ * Точки постановки декора — доли ширины и высоты сцены. Слот «луг» — левее
+ * питомца, слот «море» — по центру полосы воды. Превью в магазине
+ * (ItemPreview) кадрирует сцену вокруг этих же точек.
+ */
+export const DECOR_SPOT = {
+  meadow: { x: 0.3, y: GROUND_Y + 4 },
+  sea: { x: 0.7, y: 0.66 },
+} as const
+
+/** Деталь декора: эллипс с заливкой и (по умолчанию) контуром. */
+function decorEllipse(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  fill: string | CanvasGradient,
+  stroke = true,
+): void {
+  ctx.beginPath()
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fillStyle = fill
+  ctx.fill()
+  if (stroke) ctx.stroke()
+}
+
+/** Мягкая тень на земле под предметом декора. */
+function decorShadow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(1, 0.24)
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+  g.addColorStop(0, 'rgba(12, 6, 24, 0.32)')
+  g.addColorStop(1, 'rgba(12, 6, 24, 0)')
+  ctx.fillStyle = g
+  ctx.beginPath()
+  ctx.arc(0, 0, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+/** Пучок травы у основания предмета. */
+function decorGrass(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
+  ctx.strokeStyle = DECOR_LEAF_DARK
+  ctx.lineWidth = 2
+  ctx.lineCap = 'round'
+  const tufts: [number, number, number][] = [
+    [-18, -3, 9],
+    [-11, 2, 12],
+    [9, -2, 11],
+    [17, 3, 8],
+  ]
+  for (const [dx, lean, h] of tufts) {
+    ctx.beginPath()
+    ctx.moveTo(x + dx, baseY)
+    ctx.quadraticCurveTo(x + dx, baseY - h * 0.6, x + dx + lean, baseY - h)
+    ctx.stroke()
+  }
+}
 
 /**
  * Купленный декор сцены: слот «луг» — левее питомца (бока канваса режутся
  * cover'ом, поэтому полоса x 0.23–0.77), слот «море» — лодка качается на
- * волне. Вызывается из PetCanvas между сценой и питомцем.
+ * волне. Вызывается из PetCanvas между сценой и питомцем; now — для качания,
+ * дыма и полосок — живых мелочей.
  */
 export function drawDecor(
   ctx: CanvasRenderingContext2D,
@@ -450,116 +512,260 @@ export function drawDecor(
   decor: { meadow: string | null; sea: string | null },
   now: number,
 ): void {
+  // общий save: линии, прозрачность и градиенты декора не утекают в питомца
+  ctx.save()
+  ctx.strokeStyle = DECOR_INK
   if (decor.meadow !== null) {
-    const x = w * 0.3
+    const x = w * DECOR_SPOT.meadow.x
+    const y = DECOR_SPOT.meadow.y
     const kind = decor.meadow.replace(/^dec-/, '')
-    if (kind === 'flower') drawFlowerDecor(ctx, x, GROUND_Y + 4)
-    if (kind === 'mushroom') drawMushroomDecor(ctx, x, GROUND_Y + 4)
-    if (kind === 'house') drawHouseDecor(ctx, x, GROUND_Y + 4)
+    if (kind === 'flower') drawFlowerDecor(ctx, x, y, now)
+    if (kind === 'mushroom') drawMushroomDecor(ctx, x, y)
+    if (kind === 'house') drawHouseDecor(ctx, x, y, now)
   }
   if (decor.sea !== null) {
     const kind = decor.sea.replace(/^dec-/, '')
-    if (kind === 'boat') drawBoatDecor(ctx, w * 0.72, h * 0.66, now)
+    if (kind === 'boat') drawBoatDecor(ctx, w * DECOR_SPOT.sea.x, h * DECOR_SPOT.sea.y, now)
   }
+  ctx.restore()
 }
 
-function drawFlowerDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
-  ctx.strokeStyle = DECOR_WOOD_DARK
-  ctx.lineWidth = 2.5
-  ctx.beginPath()
-  ctx.moveTo(x, baseY)
-  ctx.quadraticCurveTo(x + 2, baseY - 8, x, baseY - 15)
-  ctx.stroke()
-  for (let i = 0; i < 5; i++) {
-    const ang = (Math.PI * 2 * i) / 5
-    ctx.fillStyle = '#f087b8'
+/** Клумба: три цветка разной высоты, каждый качается в своём ритме. */
+function drawFlowerDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number, now: number): void {
+  const blooms = [
+    { dx: -13, h: 26, r: 6.5, petal: '#f087b8', ph: 0 },
+    { dx: 1, h: 38, r: 8, petal: '#ffb347', ph: 2.1 },
+    { dx: 14, h: 21, r: 5.5, petal: '#fdf6ff', ph: 4.2 },
+  ].map((b) => ({ ...b, top: x + b.dx + Math.sin(now / 1300 + b.ph) * 1.5 }))
+  decorShadow(ctx, x, baseY, 24)
+  // стебли
+  ctx.strokeStyle = DECOR_LEAF_DARK
+  ctx.lineWidth = 2.4
+  ctx.lineCap = 'round'
+  for (const b of blooms) {
     ctx.beginPath()
-    ctx.arc(x + Math.cos(ang) * 5, baseY - 15 + Math.sin(ang) * 5, 4, 0, Math.PI * 2)
+    ctx.moveTo(x + b.dx, baseY)
+    ctx.quadraticCurveTo(x + b.dx - 2, baseY - b.h * 0.5, b.top, baseY - b.h)
+    ctx.stroke()
+  }
+  // венчики: тёмная подложка даёт один чистый контур на все лепестки
+  ctx.lineWidth = 2
+  for (const b of blooms) {
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6
+      decorEllipse(ctx, b.top + Math.cos(ang) * b.r * 0.8, baseY - b.h + Math.sin(ang) * b.r * 0.8, b.r * 0.62 + 1.4, b.r * 0.62 + 1.4, DECOR_INK, false)
+    }
+  }
+  for (const b of blooms) {
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6
+      decorEllipse(ctx, b.top + Math.cos(ang) * b.r * 0.8, baseY - b.h + Math.sin(ang) * b.r * 0.8, b.r * 0.62, b.r * 0.62, b.petal, false)
+    }
+    decorEllipse(ctx, b.top, baseY - b.h, b.r * 0.5, b.r * 0.5, '#f2c14e')
+  }
+  decorGrass(ctx, x, baseY)
+}
+
+/** Мухомор с белыми крапинками и малышом рядом. */
+function drawMushroomDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
+  decorShadow(ctx, x + 3, baseY, 27)
+  ctx.lineWidth = 2
+  ctx.fillStyle = '#f4e9d3'
+  ctx.beginPath()
+  ctx.moveTo(x - 8, baseY)
+  ctx.quadraticCurveTo(x - 7, baseY - 16, x - 6, baseY - 24)
+  ctx.lineTo(x + 6, baseY - 24)
+  ctx.quadraticCurveTo(x + 7, baseY - 16, x + 8, baseY)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // пластинки под шляпкой
+  decorEllipse(ctx, x, baseY - 23, 15, 4, '#e2cfa8')
+  const cap = ctx.createLinearGradient(x - 12, baseY - 44, x + 14, baseY - 22)
+  cap.addColorStop(0, '#f26a5c')
+  cap.addColorStop(1, '#c93a33')
+  ctx.fillStyle = cap
+  ctx.beginPath()
+  ctx.moveTo(x - 21, baseY - 23)
+  ctx.bezierCurveTo(x - 21, baseY - 46, x + 21, baseY - 46, x + 21, baseY - 23)
+  ctx.quadraticCurveTo(x, baseY - 20, x - 21, baseY - 23)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.94)'
+  const spots: [number, number, number, number][] = [
+    [-11, -30, 3.4, 2.4],
+    [-1, -39, 4, 2.8],
+    [10, -32, 3, 2.2],
+    [3, -27, 2.2, 1.6],
+  ]
+  for (const [dx, dy, rx, ry] of spots) {
+    ctx.beginPath()
+    ctx.ellipse(x + dx, baseY + dy, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  ctx.fillStyle = '#f2c14e'
+  // малыш
+  ctx.fillStyle = '#f4e9d3'
+  ctx.fillRect(x + 16, baseY - 8, 6, 8)
+  ctx.strokeRect(x + 16, baseY - 8, 6, 8)
+  decorEllipse(ctx, x + 19, baseY - 9, 8, 5.5, '#d9483f')
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.94)'
   ctx.beginPath()
-  ctx.arc(x, baseY - 15, 3.2, 0, Math.PI * 2)
+  ctx.arc(x + 17, baseY - 12, 1.6, 0, Math.PI * 2)
   ctx.fill()
+  decorGrass(ctx, x - 4, baseY)
 }
 
-function drawMushroomDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
-  ctx.fillStyle = '#efe2c8'
-  ctx.strokeStyle = DECOR_INK
+/** Домик: крыша, труба с дымом, тёплое окно и дверь. */
+function drawHouseDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number, now: number): void {
+  decorShadow(ctx, x, baseY, 33)
+  const w = 46
+  const h = 28
+  const left = x - w / 2
+  const right = x + w / 2
+  const top = baseY - h
   ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(x - 5, baseY)
-  ctx.quadraticCurveTo(x - 6, baseY - 10, x - 4, baseY - 12)
-  ctx.lineTo(x + 4, baseY - 12)
-  ctx.quadraticCurveTo(x + 6, baseY - 10, x + 5, baseY)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.fillStyle = '#d9534f'
-  ctx.beginPath()
-  ctx.ellipse(x, baseY - 12, 12, 7, 0, Math.PI, Math.PI * 2)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.fillStyle = 'rgba(255, 244, 224, 0.9)'
-  ctx.beginPath()
-  ctx.arc(x - 5, baseY - 15, 2, 0, Math.PI * 2)
-  ctx.arc(x + 4, baseY - 16, 1.6, 0, Math.PI * 2)
-  ctx.fill()
-}
-
-function drawHouseDecor(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
-  const w = 34
-  const h = 24
-  ctx.fillStyle = DECOR_WOOD
-  ctx.strokeStyle = DECOR_INK
-  ctx.lineWidth = 2
-  ctx.fillRect(x - w / 2, baseY - h, w, h)
-  ctx.strokeRect(x - w / 2, baseY - h, w, h)
-  ctx.fillStyle = '#d9534f'
-  ctx.beginPath()
-  ctx.moveTo(x - w / 2 - 5, baseY - h)
-  ctx.lineTo(x, baseY - h - 14)
-  ctx.lineTo(x + w / 2 + 5, baseY - h)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.fillStyle = '#f2c14e'
-  ctx.fillRect(x + w / 2 - 12, baseY - h + 7, 8, 8)
-  ctx.strokeRect(x + w / 2 - 12, baseY - h + 7, 8, 8)
+  // дым: клубки поднимаются из трубы и тают
+  for (let i = 0; i < 3; i++) {
+    const t = (now / 3600 + i / 3) % 1
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 * (1 - t)).toFixed(3)})`
+    ctx.beginPath()
+    ctx.arc(x + 14 + Math.sin(t * 5 + i) * 3, top - 27 - t * 22, 3 + t * 4, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  const wall = ctx.createLinearGradient(left, top, right, baseY)
+  wall.addColorStop(0, '#ffe7b8')
+  wall.addColorStop(1, '#f0c07c')
+  ctx.fillStyle = wall
+  ctx.fillRect(left, top, w, h)
+  ctx.strokeRect(left, top, w, h)
+  // дверь
   ctx.fillStyle = DECOR_WOOD_DARK
-  ctx.fillRect(x - w / 2 + 5, baseY - 12, 8, 12)
-  ctx.strokeRect(x - w / 2 + 5, baseY - 12, 8, 12)
+  ctx.beginPath()
+  ctx.moveTo(x - 17, baseY)
+  ctx.lineTo(x - 17, baseY - 13)
+  ctx.quadraticCurveTo(x - 17, baseY - 19, x - 11, baseY - 19)
+  ctx.quadraticCurveTo(x - 5, baseY - 19, x - 5, baseY - 13)
+  ctx.lineTo(x - 5, baseY)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#f2c14e'
+  ctx.beginPath()
+  ctx.arc(x - 8, baseY - 10, 1.4, 0, Math.PI * 2)
+  ctx.fill()
+  // окно со тёплым светом и переплётом
+  const win = ctx.createRadialGradient(x + 11, baseY - 15, 1, x + 11, baseY - 15, 8)
+  win.addColorStop(0, '#fff6c9')
+  win.addColorStop(1, '#ffc94d')
+  decorEllipse(ctx, x + 11, baseY - 15, 7.5, 7.5, win)
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(x + 3.5, baseY - 15)
+  ctx.lineTo(x + 18.5, baseY - 15)
+  ctx.moveTo(x + 11, baseY - 22.5)
+  ctx.lineTo(x + 11, baseY - 7.5)
+  ctx.stroke()
+  // труба (низ прячется под крышей)
+  ctx.lineWidth = 2
+  ctx.fillStyle = '#b9654f'
+  ctx.fillRect(x + 10, top - 24, 9, 20)
+  ctx.strokeRect(x + 10, top - 24, 9, 20)
+  // крыша
+  const roof = ctx.createLinearGradient(0, top - 22, 0, top)
+  roof.addColorStop(0, '#ef6a58')
+  roof.addColorStop(1, '#c9422f')
+  ctx.fillStyle = roof
+  ctx.beginPath()
+  ctx.moveTo(left - 6, top + 1)
+  ctx.lineTo(x, top - 22)
+  ctx.lineTo(right + 6, top + 1)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  decorGrass(ctx, x - 20, baseY)
 }
 
+/** Парусник: грот, стаксель, флажок; качается на волне с пеной у борта. */
 function drawBoatDecor(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
-  const bob = Math.sin(now / 800) * 3
+  // волны у борта — каждая мерцает в своём ритме
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
+  ctx.lineWidth = 2
+  ctx.lineCap = 'round'
+  const foam: [number, number, number][] = [
+    [-34, 13, 0],
+    [20, 15, 2],
+    [-6, 10, 4],
+  ]
+  for (const [dx, wave, ph] of foam) {
+    const t = (Math.sin(now / 700 + ph) + 1) / 2
+    ctx.globalAlpha = 0.35 + 0.5 * t
+    ctx.beginPath()
+    ctx.moveTo(x + dx, y + 8)
+    ctx.quadraticCurveTo(x + dx + wave / 2, y + 5, x + dx + wave, y + 8)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
   ctx.save()
-  ctx.translate(x, y + bob)
+  ctx.translate(x, y + Math.sin(now / 800) * 3)
   ctx.rotate(Math.sin(now / 900) * 0.05)
-  ctx.fillStyle = DECOR_WOOD
+  ctx.lineWidth = 2
+  // флажок
+  const flap = Math.sin(now / 350) * 3
+  ctx.fillStyle = '#e0483e'
+  ctx.beginPath()
+  ctx.moveTo(-2, -50)
+  ctx.quadraticCurveTo(-16, -48 + flap, -24, -45)
+  ctx.quadraticCurveTo(-14, -43 + flap * 0.5, -2, -41)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // стаксель
+  ctx.fillStyle = '#fff3d6'
+  ctx.beginPath()
+  ctx.moveTo(1, -40)
+  ctx.quadraticCurveTo(16, -22, 22, -6)
+  ctx.lineTo(1, -6)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // грот
+  const sail = ctx.createLinearGradient(-26, -40, 0, -6)
+  sail.addColorStop(0, '#fffaf0')
+  sail.addColorStop(1, '#f3e2bf')
+  ctx.fillStyle = sail
+  ctx.beginPath()
+  ctx.moveTo(-2, -42)
+  ctx.quadraticCurveTo(-18, -24, -27, -7)
+  ctx.lineTo(-2, -7)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // мачта
+  ctx.strokeStyle = DECOR_WOOD_DARK
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(0, -50)
+  ctx.lineTo(0, -2)
+  ctx.stroke()
+  // корпус
+  const hull = ctx.createLinearGradient(0, -6, 0, 8)
+  hull.addColorStop(0, '#d9884a')
+  hull.addColorStop(1, '#a05a28')
   ctx.strokeStyle = DECOR_INK
   ctx.lineWidth = 2
+  ctx.fillStyle = hull
   ctx.beginPath()
-  ctx.moveTo(-18, -2)
-  ctx.quadraticCurveTo(-12, 8, 0, 8)
-  ctx.quadraticCurveTo(12, 8, 18, -2)
+  ctx.moveTo(-30, -6)
+  ctx.lineTo(28, -6)
+  ctx.quadraticCurveTo(20, 8, 0, 8)
+  ctx.quadraticCurveTo(-20, 8, -30, -6)
   ctx.closePath()
   ctx.fill()
   ctx.stroke()
-  ctx.strokeStyle = DECOR_WOOD_DARK
-  ctx.beginPath()
-  ctx.moveTo(0, -2)
-  ctx.lineTo(0, -26)
-  ctx.stroke()
-  ctx.fillStyle = '#f5efdf'
-  ctx.beginPath()
-  ctx.moveTo(1, -25)
-  ctx.quadraticCurveTo(14, -14, 2, -4)
-  ctx.closePath()
-  ctx.fill()
-  ctx.strokeStyle = DECOR_INK
-  ctx.stroke()
+  ctx.fillStyle = '#e0483e'
+  ctx.fillRect(-27, -5, 52, 3)
+  for (const dx of [-14, 0, 14]) decorEllipse(ctx, dx, 1, 2.6, 2.6, '#fdf6ff')
   ctx.restore()
 }
 
