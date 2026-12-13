@@ -457,7 +457,8 @@ export default function MenuScreen({
                                 key={it.id}
                                 art={<ItemPreview item={it} stage={pet.stage} appearance={pet.appearance} />}
                                 title={card?.title ?? it.id}
-                                desc={it.kind === 'dish' ? str.dishBonus(it.bonusPerFood ?? 0) : (card?.desc ?? '')}
+                                desc={card?.desc}
+                                badge={it.kind === 'dish' && it.bonusPerFood ? `+${it.bonusPerFood} 🍔` : undefined}
                                 owned={owned}
                                 ownedLabel={str.shopOwned}
                                 on={active || worn || decorOn}
@@ -485,13 +486,14 @@ export default function MenuScreen({
                     )
                   })}
                   <p className="menu-section">{str.shopServices}</p>
-                  <div className="shop-grid">
+                  <div className="shop-grid services">
                     {SERVICES.map((id) => {
                       const until = serviceUntil(id)
                       const left = until === null ? null : serviceLeftHours(until)
                       return (
                         <ShopCard
                           key={id}
+                          row
                           art={
                             <span className="shop-card-emoji" aria-hidden="true">
                               {SERVICE_EMOJI[id]}

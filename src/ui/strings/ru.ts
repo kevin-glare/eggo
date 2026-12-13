@@ -303,8 +303,6 @@ export const ru = {
     'dec-whale': { title: 'Кит', desc: 'Всплывает в море и пускает фонтанчик' },
     'dec-boat': { title: 'Парусник', desc: 'Качается на волнах с флажком и пеной' },
   } as Record<string, { title: string; desc?: string }>,
-  /** описание блюда: бонус сытости — число из config.shop.items */
-  dishBonus: (n: number) => `Следующая кормёжка: +${n} сытости за каждую еду`,
   wear: 'Надеть',
   remove: 'Снять',
 

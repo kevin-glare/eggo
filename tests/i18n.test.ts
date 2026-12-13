@@ -72,14 +72,13 @@ describe('магазин — у каждой карточки есть текс�
     }
   })
 
-  it('у блюда есть название, а описание собирает бонус из конфига', () => {
+  it('у блюда есть название, а бонус сытости живёт в конфиге', () => {
     for (const [lang, str] of dictionaries) {
       for (const item of DEFAULT_CONFIG.shop.items) {
         if (item.kind !== 'dish') continue
         const where = `${lang} ${item.id}`
         expect(item.bonusPerFood, where).toBeGreaterThan(0)
         expect(str.shopItem[item.id]?.title, where).toBeTruthy()
-        expect(str.dishBonus(item.bonusPerFood ?? 0), where).toContain(`+${item.bonusPerFood}`)
       }
     }
   })
