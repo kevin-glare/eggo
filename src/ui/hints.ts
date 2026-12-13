@@ -92,6 +92,28 @@ export function markRequestHintDone(): void {
 }
 
 /**
+ * Подсказка болезни — не сценка, а тост, поэтому живёт отдельным флагом.
+ * Показывается, пока игрок ни разу не вылечил питомца после подсказки.
+ */
+const SICK_FLAG = PREFIX + 'sick'
+
+export function isSickHintDone(): boolean {
+  try {
+    return window.localStorage.getItem(SICK_FLAG) === 'done'
+  } catch {
+    return true
+  }
+}
+
+export function markSickHintDone(): void {
+  try {
+    window.localStorage.setItem(SICK_FLAG, 'done')
+  } catch {
+    // без хранилища подсказка будет показываться снова — не страшно
+  }
+}
+
+/**
  * Карточка «Что нового» — разовое сообщение об обновлении. Флаг в
  * localStorage: на новом устройстве карточка покажется снова — не страшно.
  */

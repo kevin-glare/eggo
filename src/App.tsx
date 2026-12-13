@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { DEFAULT_CONFIG, DEV_CONFIG, type GameConfig } from './game/config'
 import { feed, play, wash } from './game/actions'
@@ -16,7 +16,7 @@ import CreatePetScreen from './ui/CreatePetScreen'
 import FarewellScreen from './ui/FarewellScreen'
 import { dirtLevel } from './ui/dirt'
 import { useStrings } from './ui/i18n'
-import { isRequestHintDone, isWhatsNewDone, markWhatsNewDone } from './ui/hints'
+import { isRequestHintDone, isSickHintDone, isWhatsNewDone, markSickHintDone, markWhatsNewDone } from './ui/hints'
 import PetCanvas, { type PetActionKind } from './ui/PetCanvas'
 import QuestsBar from './ui/QuestsBar'
 import StatsBar from './ui/StatsBar'
@@ -157,6 +157,20 @@ export default function App() {
     if (pet?.request == null || isRequestHintDone()) return
     showNotice(str.requestHint)
   }, [pet?.request?.kind, pet?.request?.expiresAt, showNotice])
+
+  // цена болезни должна самообъясняться: тост, пока игрок ни разу не вылечил питомца после подсказки
+  const sickHintShownRef = useRef(false)
+  useEffect(() => {
+    if (pet === null) return
+    if (pet.sick) {
+      if (sickHintShownRef.current || isSickHintDone()) return
+      sickHintShownRef.current = true
+      showNotice(str.sickHint)
+    } else if (sickHintShownRef.current) {
+      sickHintShownRef.current = false
+      markSickHintDone()
+    }
+  }, [pet?.sick, showNotice])
 
   // карточка «что нового»: один раз, когда появился названный питомец
   const [whatsNewShown, setWhatsNewShown] = useState(false)

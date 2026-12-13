@@ -5,12 +5,13 @@ import type { PetState } from './types'
  * Уровень дружбы: опыт капает за заботу — действия, партии мини-игр,
  * награда заданий дня. Уровни — по таблице порогов из config.friendship.
  * XP только растёт: слияние девайсов — по максимуму, как возраст.
+ * Больному питомцу опыт не идёт — так болезнь что-то стоит.
  */
 
-/** Начислить опыт: сумма целая и положительная, иначе состояние как есть. */
+/** Начислить опыт: сумма целая и положительная, питомец здоров — иначе состояние как есть. */
 export function addXp(state: PetState, amount: number): PetState {
   const add = Math.floor(amount)
-  if (add <= 0) return state
+  if (add <= 0 || state.sick) return state
   return { ...state, xp: state.xp + add }
 }
 

@@ -21,6 +21,12 @@ describe('addXp', () => {
     addXp(pet, 5)
     expect(pet.xp).toBe(40)
   })
+
+  it('больному питомцу опыт не идёт: состояние как есть, вылеченному — идёт', () => {
+    const pet = hatchedPet(DEFAULT_CONFIG, { xp: 40, sick: true })
+    expect(addXp(pet, 5)).toBe(pet)
+    expect(addXp({ ...pet, sick: false }, 5).xp).toBe(45)
+  })
 })
 
 describe('friendshipLevel', () => {

@@ -254,6 +254,7 @@ export const en: Strings = {
 
   // --- pet requests ---
   requestHint: '💡 Eggo is asking for something! Do it in time — the effect is doubled',
+  sickHint: '🤒 While Eggo is sick, friendship does not grow. Heal it — and the XP flows again',
   requestBonus: (name: string) => `✨ Request fulfilled — ${name} is delighted!`,
 
   // --- scene events ---
@@ -311,7 +312,7 @@ export const en: Strings = {
       lines: [
         '🍔 Feed, play and wash — stats drop on their own, keep an eye on them',
         '😴 Put it to sleep at night — energy returns by morning',
-        '🤒 Sick? Good care heals: keep every stat in the clear',
+        '🤒 Sick? Good care heals: keep every stat in the clear. No friendship XP until healed',
         '💡 Eggo is asking for something? Do it in time — the effect is doubled',
         '🎯 Daily quests differ every day: care, the game of the day, a meadow star or the shop',
         '⏳ A week without a visit — and the pet leaves: drop by at least once a week',
