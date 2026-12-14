@@ -64,8 +64,10 @@ const BACKDROP_HUE: Record<string, number> = {
   'dish-icecream': 197,
   'dish-pizza': 38,
   'dish-feast': 18,
-  'dec-flower': 320,
-  'dec-mushroom': 130,
+  // клумба: мятное поле под зелень холма, цветы не спорят с фоном
+  'dec-flower': 170,
+  // мухомор: сиреневое поле — красная шляпка и зелень читаются лучше всего
+  'dec-mushroom': 280,
   'dec-house': 30,
   'dec-tree': 45,
   'dec-boat': 205,
