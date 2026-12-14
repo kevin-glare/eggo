@@ -33,13 +33,23 @@ const MANNEQUIN: PetAppearance = {
 
 /** Предметы-вырезки с прозрачным фоном (эталонные картинки): вписываются
  *  целиком на цветное поле, а не заливают его край в край. */
-const CUTOUT_ART = new Set(['dish-pizza', 'dish-icecream', 'dish-cake', 'dish-feast', 'dec-tree', 'dec-whale', 'dec-flower'])
+const CUTOUT_ART = new Set(['dish-pizza', 'dish-icecream', 'dish-cake', 'dish-feast', 'dec-tree', 'dec-whale', 'dec-flower', 'dec-mushroom'])
+
+/** Вырезки, которым мало обычного поля: крупные «на весь кадр» предметы
+ *  (мухомор с малышом) ужимаются сильнее, чтобы не липнуть к краям. */
+const SMALLER_CUTOUTS = new Set(['dec-mushroom'])
+
+/** Класс картинки: вырезки — contain с полями, крупные — с большими полями. */
+function artClass(id: string): string {
+  if (SMALLER_CUTOUTS.has(id)) return 'shop-card-img contain small'
+  return CUTOUT_ART.has(id) ? 'shop-card-img contain' : 'shop-card-img'
+}
 
 /** Зимой у домика — своя заснеженная картинка вместо летней. */
-function itemArtSrc(item: ShopItemConfig): { src: string; contain: boolean } {
+function itemArtSrc(item: ShopItemConfig): { src: string; cls: string } {
   const winterHouse = item.id === 'dec-house' && resolveHolidayTheme(new Date())?.id === 'winter'
-  if (winterHouse) return { src: '/art/dec-house-winter.webp', contain: true }
-  return { src: `/art/${item.id}.webp`, contain: CUTOUT_ART.has(item.id) }
+  if (winterHouse) return { src: '/art/dec-house-winter.webp', cls: 'shop-card-img contain' }
+  return { src: `/art/${item.id}.webp`, cls: artClass(item.id) }
 }
 
 /** Момент кадра: блик короны в самой яркой фазе, кисточки шарфа отведены. */
@@ -144,7 +154,7 @@ export default function ItemPreview({ item, stage, appearance }: ItemPreviewProp
       {item.kind !== 'accessory' && (
         <img
           key={item.id}
-          className={art.contain ? 'shop-card-img contain' : 'shop-card-img'}
+          className={art.cls}
           src={art.src}
           alt=""
           aria-hidden="true"

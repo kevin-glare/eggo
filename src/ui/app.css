@@ -757,6 +757,11 @@ body {
   padding: 9px;
 }
 
+/* предмет «на весь кадр»: больше воздуха по краям */
+.shop-card-img.contain.small {
+  padding: 22px;
+}
+
 .shop-card-emoji {
   display: grid;
   place-items: center;
