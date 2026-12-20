@@ -19,8 +19,11 @@ interface MinigamePickerProps {
 /** Сколько строк чужого топа показывать: пикер должен остаться компактным. */
 const LB_ROWS_SHOWN = 5
 
-/** Что принёс запасной fetch: таблица, пусто, не доехал, ещё в полёте, не в Telegram. */
-type FetchedBoard = LeaderboardView | 'empty' | 'offline' | 'pending' | 'hidden'
+/** Пауза перед единственным тихим ретраем запасного fetch после сетевой неудачи. */
+const LB_RETRY_MS = 2500
+
+/** Что принёс запасной fetch; null в состоянии — запрос ещё в полёте. */
+type FetchedBoard = LeaderboardView | 'empty' | 'offline' | 'hidden'
 
 /**
  * Выбор мини-игры кнопкой «Играть»: плитка «Случайная» сохраняет сюрприз,
@@ -46,7 +49,7 @@ export default function MinigamePicker({ best, dayGameId, board, onPick, onClose
         // в части мобильных сетей запрос тихо висит: один быстрый ретрай часто спасает
         if (b === 'offline' && !retriedRef.current) {
           retriedRef.current = true
-          setTimeout(load, 2500)
+          setTimeout(load, LB_RETRY_MS)
         }
       })
     }

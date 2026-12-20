@@ -27,7 +27,9 @@ async function signedInitData(): Promise<string> {
 
 function dbWith(saveJson: string | null): FakeDb {
   return new FakeDb([
-    { telegram_id: 7, save_json: saveJson, stage: 'baby', push_enabled: 0 },
+    // utc_offset 0 — как в expectedGame(): иначе вечером по UTC день уже другой,
+    // и тесты провоза lb ждут не ту игру дня
+    { telegram_id: 7, save_json: saveJson, stage: 'baby', push_enabled: 0, utc_offset: 0 },
   ])
 }
 
@@ -289,8 +291,8 @@ describe('таблица игры дня в ответах /sync (провоз l
 
   it('GET отдаёт lb тем же составом', async () => {
     const db = new FakeDb([
-      { telegram_id: 1, first_name: 'Аня' },
-      { telegram_id: 7, first_name: 'Кевин' },
+      { telegram_id: 1, first_name: 'Аня', utc_offset: 0 },
+      { telegram_id: 7, first_name: 'Кевин', utc_offset: 0 },
     ])
     db.scores.push({ telegram_id: 1, game: expectedGame(), best: 100, updated_at: 100 })
     const response = await getSync(db, await signedInitData())

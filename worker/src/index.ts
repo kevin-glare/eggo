@@ -103,8 +103,8 @@ export default {
     const url = new URL(request.url)
     if (url.pathname === '/sync' && request.method === 'GET') {
       // запасной pull: часть мобильных сетей теряет POST с телом, а простой GET доезжает.
-      // Только чтение — отдаём слитый сейв из базы, ничего не меняем.
-      // С собой едет таблица игры дня: клиент рисует её без лишнего запроса
+      // Сейв не меняем; с собой едет таблица игры дня — при промахе кэша её снимок
+      // пересчитается (одна запись в lb_cache), сами рекорды и сейвы не трогаются
       const initData = url.searchParams.get('initData')
       if (!initData) return json({ error: 'bad request' }, 400, cors)
       const auth = await validateInitData(initData, env.BOT_TOKEN, Math.floor(Date.now() / 1000))

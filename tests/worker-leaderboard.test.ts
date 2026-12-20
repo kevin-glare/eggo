@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/game/config'
 import { serialize } from '../src/game/storage'
+import { dayGame } from '../src/game/dailyChallenge'
+import { dayKeyAt } from '../src/game/quests'
 import worker from '../worker/src/index'
 import { hatchedPet, signInitData } from './helpers'
 import { FakeDb } from './worker-fake-db'
@@ -170,16 +172,18 @@ describe('кэш лидерборда (lb_cache)', () => {
   it('синк с побитым рекордом обновляет снимок, синк без рекорда — нет', async () => {
     const db = new FakeDb()
     const initData = await signedInitData(7, 'Кевин')
-    // первый синк: снимок snake (рекорд побит) + ленивая сборка снимка игры дня (lb в ответе /sync)
-    await postSync(db, initData, saveWithBest({ snake: 120 }))
-    expect(cacheWrites(db)).toBe(2)
-    // рекорд не побит: ни один снимок не пересчитывается
-    await postSync(db, initData, saveWithBest({ snake: 90 }))
-    expect(cacheWrites(db)).toBe(2)
+    // синкуем сегодняшнюю игру дня: тогда побитый рекорд и «провоз lb» трогают
+    // одну таблицу, и счёт записей не зависит от того, какая игра выпала
+    const game = dayGame(dayKeyAt(Date.now(), 0))
     // побил: снимок пересчитан и отдаёт свежий топ с именем из users
-    await postSync(db, initData, saveWithBest({ snake: 300 }))
-    expect(cacheWrites(db)).toBe(3)
-    const body = (await (await getLeaderboard(db, initData, 'snake')).json()) as {
+    await postSync(db, initData, saveWithBest({ [game]: 120 }))
+    expect(cacheWrites(db)).toBe(1)
+    // рекорд не побит: ни один снимок не пересчитывается
+    await postSync(db, initData, saveWithBest({ [game]: 90 }))
+    expect(cacheWrites(db)).toBe(1)
+    await postSync(db, initData, saveWithBest({ [game]: 300 }))
+    expect(cacheWrites(db)).toBe(2)
+    const body = (await (await getLeaderboard(db, initData, game)).json()) as {
       rows: { place: number; name: string; best: number }[]
     }
     expect(body.rows).toEqual([{ place: 1, name: 'Кевин', best: 300 }])
