@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MINIGAME_IDS } from '../../game/minigames'
 import type { MinigameId } from '../../game/minigames/types'
-import { fetchLeaderboard, hapticTap, tg, type LeaderboardView } from '../../telegram'
+import { fetchLeaderboard, hapticTap, tg, type LeaderboardResult } from '../../telegram'
 import { useStrings } from '../i18n'
 import { useDialogFocus } from '../useDialogFocus'
 
@@ -26,13 +26,14 @@ export default function MinigamePicker({ best, dayGameId, onPick, onClose }: Min
   const str = useStrings()
   const panelRef = useRef<HTMLElement>(null)
   useDialogFocus(panelRef, true, onClose)
-  // лидерборд игры дня: тянется один раз при открытии пикера; сети нет
-  // или таблица пуста — секция тихо не рисуется
-  const [board, setBoard] = useState<LeaderboardView | null>(null)
+  // лидерборд игры дня: секция рисуется всегда — таблица, плейсхолдер пустого
+  // топа или «не загрузилось»; null в состоянии — ещё грузится, 'hidden' —
+  // не в Telegram (данных не будет вовсе). Тянется один раз при открытии пикера
+  const [board, setBoard] = useState<LeaderboardResult | 'hidden' | null>(null)
   useEffect(() => {
     let cancelled = false
     void fetchLeaderboard(dayGameId).then((b) => {
-      if (!cancelled && b !== null) setBoard(b)
+      if (!cancelled) setBoard(b ?? 'hidden')
     })
     return () => {
       cancelled = true
@@ -96,21 +97,27 @@ export default function MinigamePicker({ best, dayGameId, onPick, onClose }: Min
             </button>
           ))}
         </div>
-        {board !== null && (
+        {board !== 'hidden' && (
           <section className="lb" aria-label={str.lbTitle}>
             <p className="lb-title">
               {str.lbTitle} · {str.game[dayGameId].title}
             </p>
-            {board.you !== null && <p className="lb-you">{str.lbYou(board.you)}</p>}
-            <ul className="lb-rows">
-              {board.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
-                <li key={r.place} className={r.place === board.you ? 'lb-row me' : 'lb-row'}>
-                  <span className="lb-place num">{r.place}</span>
-                  <span className="lb-name">{r.name || str.lbAnon}</span>
-                  <span className="lb-best num">{r.best}</span>
-                </li>
-              ))}
-            </ul>
+            {board === 'offline' && <p className="lb-empty">{str.lbOffline}</p>}
+            {board === 'empty' && <p className="lb-empty">{str.lbEmpty}</p>}
+            {board !== null && board !== 'offline' && board !== 'empty' && (
+              <>
+                {board.you !== null && <p className="lb-you">{str.lbYou(board.you)}</p>}
+                <ul className="lb-rows">
+                  {board.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
+                    <li key={r.place} className={r.place === board.you ? 'lb-row me' : 'lb-row'}>
+                      <span className="lb-place num">{r.place}</span>
+                      <span className="lb-name">{r.name || str.lbAnon}</span>
+                      <span className="lb-best num">{r.best}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </section>
         )}
       </section>

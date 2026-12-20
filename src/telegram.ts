@@ -519,8 +519,14 @@ export interface LeaderboardView {
   you: number | null
 }
 
-/** Лидерборд одной игры; null — не в Telegram, сеть подвела или пустая таблица. */
-export async function fetchLeaderboard(game: string): Promise<LeaderboardView | null> {
+/**
+ * Результат запроса топа: таблица; 'empty' — в игре ещё нет рекордов;
+ * 'offline' — сеть подвела или ответ не разобрался; null — не в Telegram.
+ */
+export type LeaderboardResult = LeaderboardView | 'empty' | 'offline' | null
+
+/** Лидерборд одной игры. */
+export async function fetchLeaderboard(game: string): Promise<LeaderboardResult> {
   const initData = tg()?.initData
   if (!initData) return null
   const controller = new AbortController()
@@ -530,9 +536,9 @@ export async function fetchLeaderboard(game: string): Promise<LeaderboardView | 
       `${API_URL}/leaderboard?initData=${encodeURIComponent(initData)}&game=${encodeURIComponent(game)}`,
       { signal: controller.signal },
     )
-    if (!response.ok) return null
+    if (!response.ok) return 'offline'
     const data = JSON.parse(await response.text()) as { rows?: unknown; you?: unknown }
-    if (!Array.isArray(data.rows)) return null
+    if (!Array.isArray(data.rows)) return 'offline'
     const rows: LeaderboardView['rows'] = []
     for (const r of data.rows) {
       const row = r as { place?: unknown; name?: unknown; best?: unknown }
@@ -540,10 +546,10 @@ export async function fetchLeaderboard(game: string): Promise<LeaderboardView | 
         rows.push({ place: row.place, name: row.name, best: row.best })
       }
     }
-    if (rows.length === 0) return null
+    if (rows.length === 0) return 'empty'
     return { rows, you: typeof data.you === 'number' ? data.you : null }
   } catch {
-    return null
+    return 'offline'
   } finally {
     clearTimeout(timer)
   }

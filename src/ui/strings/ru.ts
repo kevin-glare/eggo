@@ -219,6 +219,8 @@ export const ru = {
   lbTitle: '🏆 Рекорды игроков',
   lbYou: (n: number) => `Ты — на ${n}-м месте`,
   lbAnon: 'Игрок',
+  lbEmpty: 'В этой игре ещё никто не играл — стань первым!',
+  lbOffline: 'Таблица не загрузилась',
   renameAria: 'Переименовать питомца',
   renameSave: 'Сохранить имя',
   renameCancel: 'Не менять имя',

@@ -179,6 +179,8 @@ export const en: Strings = {
   lbTitle: '🏆 Player records',
   lbYou: (n: number) => `You are #${n}`,
   lbAnon: 'Player',
+  lbEmpty: 'Nobody has played this one yet — be the first!',
+  lbOffline: 'Leaderboard failed to load',
   renameAria: 'Rename pet',
   renameSave: 'Save name',
   renameCancel: 'Keep the name',

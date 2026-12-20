@@ -1731,6 +1731,13 @@ body {
   font-weight: 700;
 }
 
+/* плейсхолдеры секции: пустой топ или сетевая неудача */
+.lb-empty {
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .lb-rows {
   margin: 0;
   padding: 0;
