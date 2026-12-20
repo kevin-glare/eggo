@@ -19,6 +19,8 @@ import {
 import { resolveSync } from './sync'
 import { sendBotMessage } from './telegram-api'
 import { MINIGAME_IDS } from '../../src/game/minigames'
+import { dayGame } from '../../src/game/dailyChallenge'
+import { dayKeyAt } from '../../src/game/quests'
 
 /** Сколько строк лидерборда отдавать: топ-таблица целиком на экран пикера. */
 const LEADERBOARD_TOP = 20
@@ -59,6 +61,24 @@ function json(data: unknown, status: number, cors: Record<string, string>): Resp
   })
 }
 
+/**
+ * Топ-таблица одной игры и место звонящего: единый источник для /leaderboard
+ * и для провоза таблицы игры дня в ответах /sync (отдельный запрос таблицы
+ * не доезжает в части мобильных сетей, а /sync доезжает). Живой кэш стоит
+ * одну строку базы; нет — пересчитали и запомнили.
+ */
+async function boardFor(db: D1Database, nowMs: number, game: string, telegramId: number) {
+  const cached = await fetchLbCache(db, game)
+  const entries = cached ?? (await refreshLbCache(db, game, nowMs))
+  const mine = entries.findIndex((e) => e.telegram_id === telegramId)
+  const you = mine !== -1 ? mine + 1 : await fetchScoreRank(db, game, telegramId)
+  return {
+    game,
+    rows: entries.slice(0, LEADERBOARD_TOP).map((r, i) => ({ place: i + 1, name: r.name ?? '', best: r.best })),
+    you: typeof you === 'number' ? you : null,
+  }
+}
+
 function readBody(body: SyncBody): { initData: string; save: string | null; tzOffset: number | null } | null {
   if (typeof body.initData !== 'string' || body.initData === '') return null
   if (body.save !== null && typeof body.save !== 'string') return null
@@ -83,13 +103,21 @@ export default {
     const url = new URL(request.url)
     if (url.pathname === '/sync' && request.method === 'GET') {
       // запасной pull: часть мобильных сетей теряет POST с телом, а простой GET доезжает.
-      // Только чтение — отдаём слитый сейв из базы, ничего не меняем
+      // Только чтение — отдаём слитый сейв из базы, ничего не меняем.
+      // С собой едет таблица игры дня: клиент рисует её без лишнего запроса
       const initData = url.searchParams.get('initData')
       if (!initData) return json({ error: 'bad request' }, 400, cors)
       const auth = await validateInitData(initData, env.BOT_TOKEN, Math.floor(Date.now() / 1000))
       if (!auth) return json({ error: 'unauthorized' }, 401, cors)
+      const nowMs = Date.now()
       const row = await fetchUser(env.DB, auth.user.id)
-      return json({ save: row?.save_json ?? null }, 200, cors)
+      const lb = await boardFor(
+        env.DB,
+        nowMs,
+        dayGame(dayKeyAt(nowMs, row?.utc_offset ?? FALLBACK_UTC_OFFSET_MIN)),
+        auth.user.id,
+      )
+      return json({ save: row?.save_json ?? null, lb }, 200, cors)
     }
 
     if (url.pathname === '/sync' && request.method === 'POST') {
@@ -135,9 +163,16 @@ export default {
       })
       // счётчик приглашённых клиенту: по нему выдаются звёзды дружбы
       const invited = await countInvited(env.DB, auth.user.id)
-      // рекорды слитого сейва едут в лидерборд: по максимуму, идемпотентно
+      // рекорды слитого сейва едут в лидерборд: по максимуму, идемпотентно.
+      // Таблицу строим ПОСЛЕ апсерта — только что побитый рекорд виден сразу
       await upsertScores(env.DB, auth.user.id, decision.minigameBest, nowMs)
-      return json({ save: decision.raw, invited }, 200, cors)
+      const lb = await boardFor(
+        env.DB,
+        nowMs,
+        dayGame(dayKeyAt(nowMs, body.tzOffset ?? row?.utc_offset ?? FALLBACK_UTC_OFFSET_MIN)),
+        auth.user.id,
+      )
+      return json({ save: decision.raw, invited, lb }, 200, cors)
     }
 
     if (url.pathname === '/leaderboard' && request.method === 'GET') {
@@ -149,15 +184,8 @@ export default {
       }
       const auth = await validateInitData(initData, env.BOT_TOKEN, Math.floor(Date.now() / 1000))
       if (!auth) return json({ error: 'unauthorized' }, 401, cors)
-      // живой кэш стоит одну строку базы; нет — пересчитали и запомнили
-      const cached = await fetchLbCache(env.DB, game)
-      const entries = cached ?? (await refreshLbCache(env.DB, game, Date.now()))
-      const mine = entries.findIndex((e) => e.telegram_id === auth.user.id)
-      const you = mine !== -1 ? mine + 1 : await fetchScoreRank(env.DB, game, auth.user.id)
-      const rows = entries
-        .slice(0, LEADERBOARD_TOP)
-        .map((r, i) => ({ place: i + 1, name: r.name ?? '', best: r.best }))
-      return json({ rows, you }, 200, cors)
+      const board = await boardFor(env.DB, Date.now(), game, auth.user.id)
+      return json({ rows: board.rows, you: board.you }, 200, cors)
     }
 
     if (url.pathname === '/notify') {

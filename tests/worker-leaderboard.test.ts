@@ -170,14 +170,15 @@ describe('кэш лидерборда (lb_cache)', () => {
   it('синк с побитым рекордом обновляет снимок, синк без рекорда — нет', async () => {
     const db = new FakeDb()
     const initData = await signedInitData(7, 'Кевин')
+    // первый синк: снимок snake (рекорд побит) + ленивая сборка снимка игры дня (lb в ответе /sync)
     await postSync(db, initData, saveWithBest({ snake: 120 }))
-    expect(cacheWrites(db)).toBe(1)
-    // рекорд не побит: снимок не пересчитывается
+    expect(cacheWrites(db)).toBe(2)
+    // рекорд не побит: ни один снимок не пересчитывается
     await postSync(db, initData, saveWithBest({ snake: 90 }))
-    expect(cacheWrites(db)).toBe(1)
+    expect(cacheWrites(db)).toBe(2)
     // побил: снимок пересчитан и отдаёт свежий топ с именем из users
     await postSync(db, initData, saveWithBest({ snake: 300 }))
-    expect(cacheWrites(db)).toBe(2)
+    expect(cacheWrites(db)).toBe(3)
     const body = (await (await getLeaderboard(db, initData, 'snake')).json()) as {
       rows: { place: number; name: string; best: number }[]
     }

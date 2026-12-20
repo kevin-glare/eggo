@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG, DAY } from '../src/game/config'
 import { catchUp, deserialize, serialize } from '../src/game/storage'
+import { dayGame } from '../src/game/dailyChallenge'
+import { dayKeyAt } from '../src/game/quests'
 import worker from '../worker/src/index'
 import { resolveSync } from '../worker/src/sync'
 import { HOUR, TEST_APPEARANCE, hatchedPet, makePet, signInitData } from './helpers'
@@ -8,6 +10,9 @@ import { FakeDb } from './worker-fake-db'
 
 const config = DEFAULT_CONFIG
 const BOT_TOKEN = '7000000001:TEST-TOKEN-abcdef'
+
+/** Игра дня при tzOffset=0 — общее ожидание для тестов провоза lb. */
+const expectedGame = () => dayGame(dayKeyAt(Date.now(), 0))
 
 async function signedInitData(): Promise<string> {
   return signInitData(
@@ -150,17 +155,17 @@ describe('resolveSync — слияние сейвов по полям (стат�
 })
 
 describe('GET /sync — запасной pull состояния из базы', () => {
-  it('возвращает сейв из базы по подписанному initData', async () => {
+  it('возвращает сейв из базы по подписанному initData (с таблицей игры дня)', async () => {
     const stored = saveAt(5_000)
     const response = await getSync(dbWith(stored), await signedInitData())
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ save: stored })
+    expect(await response.json()).toEqual({ save: stored, lb: { game: expectedGame(), rows: [], you: null } })
   })
 
   it('питомца в базе ещё нет → save: null', async () => {
     const response = await getSync(dbWith(null), await signedInitData())
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ save: null })
+    expect(await response.json()).toEqual({ save: null, lb: { game: expectedGame(), rows: [], you: null } })
   })
 
   it('initData не подписан → 401; initData нет → 400', async () => {
@@ -225,5 +230,73 @@ describe('POST /sync — архив сменившегося питомца (dep
     const db = dbWith(saveAt(1_000))
     await postSync(db, await signedInitData(), saveAt(2_000))
     expect(db.departed).toHaveLength(0)
+  })
+})
+
+describe('таблица игры дня в ответах /sync (провоз lb)', () => {
+  function postSync(db: FakeDb, initData: string, save: string): Promise<Response> {
+    return worker.fetch(
+      new Request('http://api.test/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData, save, tzOffset: 0 }),
+      }),
+      { DB: db, BOT_TOKEN, ALLOWED_ORIGIN: 'https://eggotg.ru' },
+    )
+  }
+
+  function saveWithBest(best: Record<string, number>): string {
+    return serialize(hatchedPet(config, { minigameBest: best }))
+  }
+
+  it('POST отдаёт lb — топ игры дня и место звонящего', async () => {
+    const db = new FakeDb([
+      { telegram_id: 1, first_name: 'Аня' },
+      { telegram_id: 7, first_name: 'Кевин' },
+    ])
+    db.scores.push(
+      { telegram_id: 1, game: expectedGame(), best: 100, updated_at: 100 },
+      { telegram_id: 7, game: expectedGame(), best: 50, updated_at: 100 },
+    )
+    const response = await postSync(db, await signedInitData(), saveAt(1_000))
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      lb: { game: string; rows: { place: number; name: string; best: number }[]; you: number | null }
+    }
+    expect(body.lb.game).toBe(expectedGame())
+    expect(body.lb.rows).toEqual([
+      { place: 1, name: 'Аня', best: 100 },
+      { place: 2, name: 'Кевин', best: 50 },
+    ])
+    expect(body.lb.you).toBe(2)
+  })
+
+  it('только что побитый рекорд виден в lb того же ответа', async () => {
+    const db = new FakeDb([
+      { telegram_id: 1, first_name: 'Аня' },
+      { telegram_id: 7, first_name: 'Кевин' },
+    ])
+    db.scores.push({ telegram_id: 1, game: expectedGame(), best: 100, updated_at: 100 })
+    const body = (await (await postSync(db, await signedInitData(), saveWithBest({ [expectedGame()]: 300 }))).json()) as {
+      lb: { rows: { place: number; name: string; best: number }[]; you: number | null }
+    }
+    expect(body.lb.rows).toEqual([
+      { place: 1, name: 'Кевин', best: 300 },
+      { place: 2, name: 'Аня', best: 100 },
+    ])
+    expect(body.lb.you).toBe(1)
+  })
+
+  it('GET отдаёт lb тем же составом', async () => {
+    const db = new FakeDb([
+      { telegram_id: 1, first_name: 'Аня' },
+      { telegram_id: 7, first_name: 'Кевин' },
+    ])
+    db.scores.push({ telegram_id: 1, game: expectedGame(), best: 100, updated_at: 100 })
+    const response = await getSync(db, await signedInitData())
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { save: string | null; lb: { game: string; rows: unknown[] } }
+    expect(body.lb.game).toBe(expectedGame())
+    expect(body.lb.rows).toEqual([{ place: 1, name: 'Аня', best: 100 }])
   })
 })
