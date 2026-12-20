@@ -40,7 +40,7 @@ import {
   markLeaveWarnHintDone,
   markRequestHintDone,
 } from './hints'
-import { hapticSuccess, hapticWarning, canSyncToServer, consumeAuthReloadNote, initTelegram, lastSyncFailure, petStore, postSyncOnce, pullSyncOnce } from '../telegram'
+import { hapticSuccess, hapticWarning, canSyncToServer, consumeAuthReloadNote, initTelegram, lastSyncFailure, petStore, postSyncOnce, pullSyncOnce, parseDayBoard, type DayBoard } from '../telegram'
 import { createSyncEngine, type SyncEvent } from '../syncEngine'
 import { track } from '../metrika'
 
@@ -69,6 +69,28 @@ function initialPet(): PetState | null {
   return deserialize(raw, rollAppearance(Math.random))
 }
 
+/** Кэш последней таблицы игры дня: холодный старт рисует её до первого синка. */
+const DAY_LB_KEY = 'eggo.dayLb.v1'
+
+function loadDayLb(): DayBoard | null {
+  try {
+    const raw = window.localStorage.getItem(DAY_LB_KEY)
+    if (raw === null) return null
+    return parseDayBoard(JSON.parse(raw) as unknown)
+  } catch {
+    return null
+  }
+}
+
+function saveDayLb(board: DayBoard | null): void {
+  try {
+    if (board === null) window.localStorage.removeItem(DAY_LB_KEY)
+    else window.localStorage.setItem(DAY_LB_KEY, JSON.stringify(board))
+  } catch {
+    // приватный режим — переживём без кэша таблицы
+  }
+}
+
 /**
  * Жизненный цикл питомца в React: сейв (локально + сервер),
  * тик раз в секунду, действия с обратной связью и хаптикой.
@@ -81,6 +103,8 @@ export function usePet(config: GameConfig) {
   const [celebrate, setCelebrate] = useState(0)
   /** сколько друзей пришло по ссылке — с сервера при каждом синке (звёзды дружбы) */
   const [invited, setInvited] = useState<number | null>(null)
+  /** таблица игры дня: едет с каждым синком + кэш прошлого синка в localStorage */
+  const [dayLb, setDayLb] = useState<DayBoard | null>(() => loadDayLb())
   const petRef = useRef(pet)
   petRef.current = pet
   const prevStageRef = useRef<PetState['stage'] | null>(pet?.stage ?? null)
@@ -106,6 +130,10 @@ export function usePet(config: GameConfig) {
         break
       case 'invited':
         setInvited(event.count)
+        break
+      case 'dayLb':
+        setDayLb(event.board)
+        saveDayLb(event.board)
         break
       case 'offline':
         setNotice(str.syncOffline)
@@ -176,6 +204,12 @@ export function usePet(config: GameConfig) {
         let serverStamp = 0
         if (response !== null) {
           setInvited('invited' in response && typeof response.invited === 'number' ? response.invited : null)
+          // таблица из стартового синка: до неё пикер ещё не открывался, но кэш
+          // должен быть готов к первому открытию — «отображаться сразу»
+          if (response.lb !== undefined && response.lb !== null) {
+            setDayLb(response.lb)
+            saveDayLb(response.lb)
+          }
           serverStamp =
             response.save !== null ? (deserialize(response.save, fallbackAppearance)?.lastEventAt ?? 0) : 0
           best = mergeRemoteSave(response.save, best, fallbackAppearance, config) ?? best
@@ -770,6 +804,7 @@ useEffect(() => {
     notice,
     celebrate,
     invited,
+    dayLb,
     feedPet,
     playPet,
     washPet,

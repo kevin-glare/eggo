@@ -221,6 +221,7 @@ export const ru = {
   lbAnon: 'Игрок',
   lbEmpty: 'В этой игре ещё никто не играл — стань первым!',
   lbOffline: 'Таблица не загрузилась',
+  lbLoading: 'Загружаю таблицу…',
   renameAria: 'Переименовать питомца',
   renameSave: 'Сохранить имя',
   renameCancel: 'Не менять имя',

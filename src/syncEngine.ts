@@ -23,9 +23,9 @@ import type { GameConfig } from './game/config'
 import { rollAppearance } from './game/appearance'
 import { catchUp, deserialize, mergeRemoteSave, serialize } from './game/storage'
 import type { PetState } from './game/types'
-import type { PostReply, SyncReply } from './telegram'
+import type { DayBoard, PostReply, SyncReply } from './telegram'
 
-export type { PostReply, SyncReply }
+export type { PostReply, SyncReply, DayBoard }
 
 /**
  * Как часто в покое спрашиваем сервер о чужих изменениях. Это лёгкий GET —
@@ -74,6 +74,8 @@ export type SyncEvent =
   | { type: 'contact' }
   /** сколько друзей пришло по ссылке — по счётчику на сервере */
   | { type: 'invited'; count: number | null }
+  /** таблица игры дня, провезённая в ответе синка: пикер рисует её мгновенно */
+  | { type: 'dayLb'; board: DayBoard }
   /** связи с сервером нет долго — предупредить игрока */
   | { type: 'offline' }
   /** связь вернулась после предупреждения */
@@ -271,6 +273,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         lastPostOkAt = now
         lastPullOkAt = now
         deps.onEvent({ type: 'invited', count: reply.invited ?? null })
+        // таблица игры дня приехала с синком — пикер нарисует её без запроса
+        if (reply.lb !== undefined && reply.lb !== null) deps.onEvent({ type: 'dayLb', board: reply.lb })
         // сначала «сервер услышал» — и только потом слияние: оно решает уход
         noteSuccess()
         applyRemote(reply.save)
@@ -287,6 +291,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       pullFailures = 0
       lastPullOkAt = pullSentAt
       noteSuccess()
+      if (reply.lb !== undefined && reply.lb !== null) deps.onEvent({ type: 'dayLb', board: reply.lb })
       applyRemote(reply.save)
       return
     }

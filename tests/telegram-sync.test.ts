@@ -73,6 +73,21 @@ describe('транспорт синка', () => {
     expect(body).toMatchObject({ initData: INIT_DATA, save: SAVE })
   })
 
+  it('таблица игры дня разбирается из ответа синка; битая и отсутствующая — её просто нет', async () => {
+    const { petStore } = await loadTelegram()
+    const board = { game: 'snake', rows: [{ place: 1, name: 'Аня', best: 100 }], you: 2 }
+
+    vi.stubGlobal('fetch', jsonFetch(200, { save: SAVE, invited: 0, lb: board }))
+    expect((await petStore.serverPull())?.lb).toEqual(board)
+
+    vi.stubGlobal('fetch', jsonFetch(200, { save: SAVE, invited: 0, lb: { game: 42, rows: 'нет' } }))
+    expect((await petStore.serverPull())?.lb).toBeUndefined()
+
+    // старый сервер без поля lb: состояние таблицы на клиенте не обнуляется
+    vi.stubGlobal('fetch', jsonFetch(200, { save: SAVE, invited: 0 }))
+    expect((await petStore.serverPull())?.lb).toBeUndefined()
+  })
+
   it('одиночные попытки честно сдаются после провала: сеть и не-2xx — оба null', async () => {
     const { postSyncOnce, pullSyncOnce, lastSyncFailure } = await loadTelegram()
     const forbidden = vi.fn(async () => new Response('forbidden', { status: 403 }))

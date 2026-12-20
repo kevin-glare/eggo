@@ -181,6 +181,7 @@ export const en: Strings = {
   lbAnon: 'Player',
   lbEmpty: 'Nobody has played this one yet — be the first!',
   lbOffline: 'Leaderboard failed to load',
+  lbLoading: 'Loading the table…',
   renameAria: 'Rename pet',
   renameSave: 'Save name',
   renameCancel: 'Keep the name',

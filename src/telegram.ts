@@ -237,11 +237,38 @@ async function legacyCloudLoadRaw(): Promise<string | null> {
 /** Ответ сервера: слитый сейв (null — в базе пусто). */
 export interface SyncReply {
   save: string | null
+  /** таблица игры дня, провезённая с синком; поля нет — старый сервер или данных не было */
+  lb?: DayBoard | null
 }
 
 /** Ответ POST: сверху счётчик пришедших друзей — по нему выдаются звёзды дружбы; null — сервер не сказал. */
 export interface PostReply extends SyncReply {
   invited: number | null
+}
+
+/** Таблица игры дня: топ и место игрока — рисуется мгновенно, без отдельного запроса. */
+export interface DayBoard {
+  game: string
+  rows: LeaderboardView['rows']
+  you: number | null
+}
+
+/**
+ * Разбор таблицы из чужих данных (ответ сервера, localStorage-кэш).
+ * null — форма не та: считаем, что таблицы нет, а не показываем мусор.
+ */
+export function parseDayBoard(raw: unknown): DayBoard | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const board = raw as { game?: unknown; rows?: unknown; you?: unknown }
+  if (typeof board.game !== 'string' || !Array.isArray(board.rows)) return null
+  const rows: LeaderboardView['rows'] = []
+  for (const item of board.rows) {
+    const r = item as { place?: unknown; name?: unknown; best?: unknown }
+    if (typeof r.place === 'number' && typeof r.name === 'string' && typeof r.best === 'number') {
+      rows.push({ place: r.place, name: r.name, best: r.best })
+    }
+  }
+  return { game: board.game, rows, you: typeof board.you === 'number' ? board.you : null }
 }
 
 /** Последний провал транспорта: 'network' (не доехал или завис) либо 'http-401', 'http-429'… */
@@ -278,21 +305,25 @@ async function within<T>(ms: number, request: (signal: AbortSignal) => Promise<T
   }
 }
 
-function parseSave(text: string): { save: string | null; invited: unknown } | null {
+function parseSave(text: string): { save: string | null; invited: unknown; lb: DayBoard | null } | null {
   try {
     const data = JSON.parse(text) as unknown
     // ответ сервера — всегда объект; строка, число или HTML-заглушка с кодом
     // 200 (captive portal) — не сервер, и «услышанным» считать нельзя
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return null
-    const { save, invited } = data as { save?: unknown; invited?: unknown }
-    return { save: typeof save === 'string' ? save : null, invited }
+    const { save, invited, lb } = data as { save?: unknown; invited?: unknown; lb?: unknown }
+    return { save: typeof save === 'string' ? save : null, invited, lb: parseDayBoard(lb) }
   } catch {
     return null
   }
 }
 
 function parseReply(text: string): SyncReply | null {
-  return parseSave(text)
+  const parsed = parseSave(text)
+  if (parsed === null) return null
+  // поле lb появляется в ответе, только если таблица действительно приехала:
+  // старый сервер не должен обнулять состояние таблицы на клиенте
+  return parsed.lb !== null ? { save: parsed.save, lb: parsed.lb } : { save: parsed.save }
 }
 
 function parsePostReply(text: string): PostReply | null {
@@ -302,6 +333,7 @@ function parsePostReply(text: string): PostReply | null {
   return {
     save: parsed.save,
     invited: typeof invited === 'number' && invited >= 0 ? invited : null,
+    ...(parsed.lb !== null ? { lb: parsed.lb } : {}),
   }
 }
 

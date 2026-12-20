@@ -52,6 +52,7 @@ export default function App() {
     notice,
     celebrate,
     invited,
+    dayLb,
     feedPet,
     playPet,
     washPet,
@@ -436,6 +437,7 @@ export default function App() {
         <MinigamePicker
           best={pet.minigameBest}
           dayGameId={dayGame(dayKey(Date.now()))}
+          board={dayLb}
           onPick={launchGame}
           onClose={() => {
             setPickerOpen(false)

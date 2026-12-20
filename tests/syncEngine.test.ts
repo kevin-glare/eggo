@@ -346,6 +346,32 @@ describe('syncEngine — свои события доходят до серве�
     expect(h.events).toContainEqual({ type: 'invited', count: 2 })
     expect(h.events).toContainEqual({ type: 'contact' })
   })
+
+  it('таблица игры дня, провезённая с синком, уходит наружу событием dayLb (POST и GET)', async () => {
+    const local = pet()
+    const board = { game: 'snake', rows: [{ place: 1, name: 'Аня', best: 100 }], you: null }
+
+    const post = harness(local)
+    post.post.mockResolvedValue({ save: serialize(local), invited: 0, lb: board })
+    post.set(local)
+    await post.engine.idle()
+    expect(post.events).toContainEqual({ type: 'dayLb', board })
+
+    // POST теряется — планировщик сразу тянет GET, таблица едет и в нём
+    const pull = harness(local)
+    pull.post.mockResolvedValue(null)
+    pull.pull.mockResolvedValue({ save: serialize(local), lb: board })
+    pull.set(local)
+    await pull.engine.idle()
+    expect(pull.events).toContainEqual({ type: 'dayLb', board })
+
+    // без таблицы в ответе события нет: клиент не должен обнулять свой топ
+    const bare = harness(local)
+    bare.post.mockResolvedValue({ save: serialize(local), invited: 0 })
+    bare.set(local)
+    await bare.engine.idle()
+    expect(bare.events).not.toContainEqual(expect.objectContaining({ type: 'dayLb' }))
+  })
 })
 
 describe('syncEngine — резервный канал: облако Telegram', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MINIGAME_IDS } from '../../game/minigames'
 import type { MinigameId } from '../../game/minigames/types'
-import { fetchLeaderboard, hapticTap, tg, type LeaderboardResult } from '../../telegram'
+import { fetchLeaderboard, hapticTap, tg, type DayBoard, type LeaderboardView } from '../../telegram'
 import { useStrings } from '../i18n'
 import { useDialogFocus } from '../useDialogFocus'
 
@@ -10,6 +10,8 @@ interface MinigamePickerProps {
   best: Partial<Record<MinigameId, number>>
   /** игра дня: на её плитке бейдж 🔥 ×2 */
   dayGameId: MinigameId
+  /** таблица игры дня, приехавшая с синком (и кэш прошлого синка); null — данных ещё нет */
+  board: DayBoard | null
   onPick: (id: MinigameId | 'random') => void
   onClose: () => void
 }
@@ -17,28 +19,49 @@ interface MinigamePickerProps {
 /** Сколько строк чужого топа показывать: пикер должен остаться компактным. */
 const LB_ROWS_SHOWN = 5
 
+/** Что принёс запасной fetch: таблица, пусто, не доехал, ещё в полёте, не в Telegram. */
+type FetchedBoard = LeaderboardView | 'empty' | 'offline' | 'pending' | 'hidden'
+
 /**
  * Выбор мини-игры кнопкой «Играть»: плитка «Случайная» сохраняет сюрприз,
  * дальше — все игры с рекордами и бейджем игры дня. Паттерн меню:
  * фокус-ловушка, Escape, BackButton; выход без выбора награды не трогает.
  */
-export default function MinigamePicker({ best, dayGameId, onPick, onClose }: MinigamePickerProps) {
+export default function MinigamePicker({ best, dayGameId, board, onPick, onClose }: MinigamePickerProps) {
   const str = useStrings()
   const panelRef = useRef<HTMLElement>(null)
   useDialogFocus(panelRef, true, onClose)
-  // лидерборд игры дня: секция рисуется всегда — таблица, плейсхолдер пустого
-  // топа или «не загрузилось»; null в состоянии — ещё грузится, 'hidden' —
-  // не в Telegram (данных не будет вовсе). Тянется один раз при открытии пикера
-  const [board, setBoard] = useState<LeaderboardResult | 'hidden' | null>(null)
+  // таблица игры дня рисуется сразу из состояния синка — он доезжает и в
+  // капризных сетях, где отдельный запрос таблицы виснет. Fetch остаётся
+  // запасным: освежить топ, пока пикер открыт, и что-то показать, если синка
+  // не было вовсе; в не-Telegram данных нет ниоткуда — секция не рисуется
+  const [fetched, setFetched] = useState<FetchedBoard | null>(null)
+  const retriedRef = useRef(false)
   useEffect(() => {
     let cancelled = false
-    void fetchLeaderboard(dayGameId).then((b) => {
-      if (!cancelled) setBoard(b ?? 'hidden')
-    })
+    const load = (): void => {
+      void fetchLeaderboard(dayGameId).then((b) => {
+        if (cancelled) return
+        setFetched(b ?? 'hidden')
+        // в части мобильных сетей запрос тихо висит: один быстрый ретрай часто спасает
+        if (b === 'offline' && !retriedRef.current) {
+          retriedRef.current = true
+          setTimeout(load, 2500)
+        }
+      })
+    }
+    load()
     return () => {
       cancelled = true
     }
   }, [dayGameId])
+
+  // свой топ из синка приоритетнее запасного fetch: он свежее по определению —
+  // пересчитывается при каждом обмене, а не один раз на открытие пикера
+  const instant = board !== null && board.game === dayGameId ? board : null
+  const shown: DayBoard | LeaderboardView | null =
+    instant ?? (fetched !== null && typeof fetched !== 'string' ? fetched : null)
+  const sectionVisible = instant !== null || fetched !== 'hidden'
 
   // BackButton Telegram: закрытие без выбора
   useEffect(() => {
@@ -97,19 +120,17 @@ export default function MinigamePicker({ best, dayGameId, onPick, onClose }: Min
             </button>
           ))}
         </div>
-        {board !== 'hidden' && (
+        {sectionVisible && (
           <section className="lb" aria-label={str.lbTitle}>
             <p className="lb-title">
               {str.lbTitle} · {str.game[dayGameId].title}
             </p>
-            {board === 'offline' && <p className="lb-empty">{str.lbOffline}</p>}
-            {board === 'empty' && <p className="lb-empty">{str.lbEmpty}</p>}
-            {board !== null && board !== 'offline' && board !== 'empty' && (
+            {shown !== null ? (
               <>
-                {board.you !== null && <p className="lb-you">{str.lbYou(board.you)}</p>}
+                {shown.you !== null && <p className="lb-you">{str.lbYou(shown.you)}</p>}
                 <ul className="lb-rows">
-                  {board.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
-                    <li key={r.place} className={r.place === board.you ? 'lb-row me' : 'lb-row'}>
+                  {shown.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
+                    <li key={r.place} className={r.place === shown.you ? 'lb-row me' : 'lb-row'}>
                       <span className="lb-place num">{r.place}</span>
                       <span className="lb-name">{r.name || str.lbAnon}</span>
                       <span className="lb-best num">{r.best}</span>
@@ -117,6 +138,12 @@ export default function MinigamePicker({ best, dayGameId, onPick, onClose }: Min
                   ))}
                 </ul>
               </>
+            ) : fetched === 'empty' ? (
+              <p className="lb-empty">{str.lbEmpty}</p>
+            ) : fetched === 'offline' ? (
+              <p className="lb-empty">{str.lbOffline}</p>
+            ) : (
+              <p className="lb-empty">{str.lbLoading}</p>
             )}
           </section>
         )}
