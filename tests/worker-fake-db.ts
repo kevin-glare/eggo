@@ -16,6 +16,13 @@ export interface FakeDepartedRow {
   archived_at: number
 }
 
+/** Ряд кэша лидерборда (worker/migrations/0007_lb_cache.sql). */
+export interface FakeLbCacheRow {
+  game: string
+  payload: string
+  updated_at: number
+}
+
 /**
  * Фейковая D1 в памяти: понимает ровно те запросы, что пишет worker/src/repo.ts.
  * Запросы опознаются по началу строки, параметры — по порядку bind.
@@ -28,6 +35,8 @@ export class FakeDb implements D1Database {
   scores: FakeScoreRow[] = []
   /** архив ушедших питомцев */
   departed: FakeDepartedRow[] = []
+  /** кэш лидерборда */
+  lb_cache: FakeLbCacheRow[] = []
   /** какие запросы выполнялись на запись — по началу SQL-строки */
   runs: string[] = []
 
@@ -69,6 +78,11 @@ export class FakeDb implements D1Database {
           const [game, id] = vals as [string, number]
           const row = this.scores.find((s) => s.game === game && s.telegram_id === id)
           return (row ? { best: row.best } : null) as T | null
+        }
+        if (query.startsWith('SELECT payload FROM lb_cache')) {
+          const game = vals[0] as string
+          const row = this.lb_cache.find((c) => c.game === game)
+          return (row ? { payload: row.payload } : null) as T | null
         }
         if (query.startsWith('SELECT COUNT(*) AS n FROM scores')) {
           const [game, best] = vals as [string, number]
@@ -125,6 +139,16 @@ export class FakeDb implements D1Database {
             row.updated_at = updated_at
           } else {
             this.scores.push({ telegram_id, game, best, updated_at })
+          }
+        } else if (query.startsWith('INSERT INTO lb_cache')) {
+          // апсерт снимка: повторный пересчёт одной игры обновляет payload
+          const [game, payload, updated_at] = vals as [string, string, number]
+          const row = this.lb_cache.find((c) => c.game === game)
+          if (row) {
+            row.payload = payload
+            row.updated_at = updated_at
+          } else {
+            this.lb_cache.push({ game, payload, updated_at })
           }
         } else if (query.startsWith('INSERT INTO notifications')) {
           const [telegram_id, kind, sent_at] = vals as [number, string, number]

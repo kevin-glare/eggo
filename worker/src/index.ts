@@ -4,10 +4,11 @@ import {
   archiveDepartedPet,
   countInvited,
   ensureUser,
-  fetchLeaderboard,
+  fetchLbCache,
   fetchScoreRank,
   fetchUser,
   markNotificationSent,
+  refreshLbCache,
   setBotBlocked,
   setPushEnabled,
   upsertScores,
@@ -148,9 +149,15 @@ export default {
       }
       const auth = await validateInitData(initData, env.BOT_TOKEN, Math.floor(Date.now() / 1000))
       if (!auth) return json({ error: 'unauthorized' }, 401, cors)
-      const rows = await fetchLeaderboard(env.DB, game, LEADERBOARD_TOP)
-      const you = await fetchScoreRank(env.DB, game, auth.user.id)
-      return json({ rows: rows.map((r, i) => ({ place: i + 1, name: r.first_name ?? '', best: r.best })), you }, 200, cors)
+      // живой кэш стоит одну строку базы; нет — пересчитали и запомнили
+      const cached = await fetchLbCache(env.DB, game)
+      const entries = cached ?? (await refreshLbCache(env.DB, game, Date.now()))
+      const mine = entries.findIndex((e) => e.telegram_id === auth.user.id)
+      const you = mine !== -1 ? mine + 1 : await fetchScoreRank(env.DB, game, auth.user.id)
+      const rows = entries
+        .slice(0, LEADERBOARD_TOP)
+        .map((r, i) => ({ place: i + 1, name: r.name ?? '', best: r.best }))
+      return json({ rows, you }, 200, cors)
     }
 
     if (url.pathname === '/notify') {

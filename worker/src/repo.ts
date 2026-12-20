@@ -212,6 +212,7 @@ export async function upsertScores(
   best: Partial<Record<string, number>>,
   nowMs: number,
 ): Promise<void> {
+  const raised: string[] = []
   for (const [game, score] of Object.entries(best)) {
     if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0) continue
     if ((await fetchScore(db, game, telegramId)) >= score) continue
@@ -224,7 +225,11 @@ export async function upsertScores(
       )
       .bind(telegramId, game, Math.floor(score), nowMs)
       .run()
+    raised.push(game)
   }
+  // снимок таблицы устарел только там, где рекорд реально побит;
+  // обычный синк кэш не трогает (запись в базу тарифицируется, лимит общий)
+  for (const game of raised) await refreshLbCache(db, game, nowMs)
 }
 
 /** Рекорд игрока в одной игре; 0 — ещё не играл. */
@@ -260,4 +265,63 @@ export async function fetchScoreRank(db: D1Database, game: string, telegramId: n
     .bind(game, mine)
     .first<{ n: number }>()
   return (row?.n ?? 0) + 1
+}
+
+/* ---------- кэш лидерборда (lb_cache) ---------- */
+
+/** Одна строка снимка: кто и с каким рекордом; имя — на момент пересчёта. */
+export interface LbEntry {
+  telegram_id: number
+  name: string | null
+  best: number
+}
+
+/** Сколько строк держит снимок: экрану хватает двадцати, запас — для места звонящего вне топа. */
+export const LB_CACHE_MAX = 500
+
+/** Снимок таблицы одной игры; null — кэша нет или payload не разобрался. */
+export async function fetchLbCache(db: D1Database, game: string): Promise<LbEntry[] | null> {
+  const row = await db
+    .prepare('SELECT payload FROM lb_cache WHERE game = ?')
+    .bind(game)
+    .first<{ payload: string }>()
+  if (!row) return null
+  try {
+    const parsed: unknown = JSON.parse(row.payload)
+    if (!Array.isArray(parsed)) return null
+    const entries: LbEntry[] = []
+    for (const item of parsed) {
+      const e = item as { telegram_id?: unknown; name?: unknown; best?: unknown }
+      if (typeof e.telegram_id === 'number' && typeof e.best === 'number') {
+        entries.push({
+          telegram_id: e.telegram_id,
+          name: typeof e.name === 'string' ? e.name : null,
+          best: e.best,
+        })
+      }
+    }
+    return entries
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Пересчёт снимка одной игры из таблицы рекордов и апсерт в кэш. Дорогой
+ * путь (чтение всего топа + запись), поэтому вызывается только когда кэша
+ * ещё нет или кто-то побил рекорд: живой кэш делает GET стоимостью в одну строку.
+ */
+export async function refreshLbCache(db: D1Database, game: string, nowMs: number): Promise<LbEntry[]> {
+  const rows = await fetchLeaderboard(db, game, LB_CACHE_MAX)
+  const entries: LbEntry[] = rows.map((r) => ({ telegram_id: r.telegram_id, name: r.first_name, best: r.best }))
+  await db
+    .prepare(
+      `INSERT INTO lb_cache (game, payload, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(game) DO UPDATE SET
+         payload = excluded.payload,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(game, JSON.stringify(entries), nowMs)
+    .run()
+  return entries
 }

@@ -101,22 +101,23 @@ describe('POST /sync льёт рекорды в лидерборд', () => {
   })
 })
 
-describe('GET /leaderboard', () => {
-  async function filledDb(): Promise<FakeDb> {
-    const db = new FakeDb([
-      { telegram_id: 1, first_name: 'Аня' },
-      { telegram_id: 2, first_name: 'Борис' },
-      { telegram_id: 3, first_name: 'Вера' },
-    ])
-    db.scores.push(
-      { telegram_id: 1, game: 'snake', best: 80, updated_at: 100 },
-      { telegram_id: 2, game: 'snake', best: 200, updated_at: 100 },
-      { telegram_id: 3, game: 'snake', best: 150, updated_at: 50 },
-      { telegram_id: 1, game: 'memory', best: 9, updated_at: 100 },
-    )
-    return db
-  }
+/** База с тремя игроками и рекордами в двух играх — общая для тестов чтения. */
+async function filledDb(): Promise<FakeDb> {
+  const db = new FakeDb([
+    { telegram_id: 1, first_name: 'Аня' },
+    { telegram_id: 2, first_name: 'Борис' },
+    { telegram_id: 3, first_name: 'Вера' },
+  ])
+  db.scores.push(
+    { telegram_id: 1, game: 'snake', best: 80, updated_at: 100 },
+    { telegram_id: 2, game: 'snake', best: 200, updated_at: 100 },
+    { telegram_id: 3, game: 'snake', best: 150, updated_at: 50 },
+    { telegram_id: 1, game: 'memory', best: 9, updated_at: 100 },
+  )
+  return db
+}
 
+describe('GET /leaderboard', () => {
   it('топ одной игры отсортирован, места с единицы', async () => {
     const db = await filledDb()
     const response = await getLeaderboard(db, await signedInitData(3, 'Вера'), 'snake')
@@ -150,5 +151,54 @@ describe('GET /leaderboard', () => {
     expect((await getLeaderboard(db, badToken, 'snake')).status).toBe(401)
     expect((await getLeaderboard(db, await signedInitData(1, 'Аня'), null)).status).toBe(400)
     expect((await getLeaderboard(db, await signedInitData(1, 'Аня'), 'tetris')).status).toBe(400)
+  })
+})
+
+describe('кэш лидерборда (lb_cache)', () => {
+  const cacheWrites = (db: FakeDb) => db.runs.filter((q) => q.startsWith('INSERT INTO lb_cache')).length
+
+  it('первый GET строит снимок, повторные читают его без пересчёта', async () => {
+    const db = await filledDb()
+    const initData = await signedInitData(3, 'Вера')
+    const body = (await (await getLeaderboard(db, initData, 'snake')).json()) as { rows: unknown[]; you: number }
+    expect(cacheWrites(db)).toBe(1)
+    const again = (await (await getLeaderboard(db, initData, 'snake')).json()) as typeof body
+    expect(again).toEqual(body)
+    expect(cacheWrites(db)).toBe(1)
+  })
+
+  it('синк с побитым рекордом обновляет снимок, синк без рекорда — нет', async () => {
+    const db = new FakeDb()
+    const initData = await signedInitData(7, 'Кевин')
+    await postSync(db, initData, saveWithBest({ snake: 120 }))
+    expect(cacheWrites(db)).toBe(1)
+    // рекорд не побит: снимок не пересчитывается
+    await postSync(db, initData, saveWithBest({ snake: 90 }))
+    expect(cacheWrites(db)).toBe(1)
+    // побил: снимок пересчитан и отдаёт свежий топ с именем из users
+    await postSync(db, initData, saveWithBest({ snake: 300 }))
+    expect(cacheWrites(db)).toBe(2)
+    const body = (await (await getLeaderboard(db, initData, 'snake')).json()) as {
+      rows: { place: number; name: string; best: number }[]
+    }
+    expect(body.rows).toEqual([{ place: 1, name: 'Кевин', best: 300 }])
+  })
+
+  it('звонящий вне снимка получает точное место досчётом по таблице рекордов', async () => {
+    const db = await filledDb()
+    // снимок протух: в нём только Борис
+    db.lb_cache.push({
+      game: 'snake',
+      payload: JSON.stringify([{ telegram_id: 2, name: 'Борис', best: 200 }]),
+      updated_at: 1,
+    })
+    const body = (await (await getLeaderboard(db, await signedInitData(3, 'Вера'), 'snake')).json()) as {
+      rows: { place: number; name: string; best: number }[]
+      you: number
+    }
+    expect(body.rows).toEqual([{ place: 1, name: 'Борис', best: 200 }])
+    // Веры в снимке нет, но COUNT по scores даёт её второе место; снимок при этом не трогается
+    expect(body.you).toBe(2)
+    expect(cacheWrites(db)).toBe(0)
   })
 })
