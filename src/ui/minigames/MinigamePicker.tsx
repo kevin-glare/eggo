@@ -111,45 +111,49 @@ export default function MinigamePicker({ best, dayGameId, board, onPick, onClose
             ✕
           </button>
         </header>
-        <div className="picker-list">
-          <button type="button" className="picker-tile random" onClick={() => pick('random')}>
-            <span className="picker-name">🎲 {str.pickRandom}</span>
-          </button>
-          {MINIGAME_IDS.map((id) => (
-            <button key={id} type="button" className="picker-tile" onClick={() => pick(id)}>
-              <span className="picker-name">{str.game[id].title}</span>
-              {id === dayGameId && <span className="picker-day" title={str.pickDayTitle}>🎯 ×2</span>}
-              {best[id] !== undefined && <span className="mg-chip">{str.mgBest(best[id]!)}</span>}
+        {/* один скроллящийся столбец: все плитки, ниже — таблица; таблица никогда
+            не делит высоту со списком и не сжимает его */}
+        <div className="picker-scroll">
+          <div className="picker-list">
+            <button type="button" className="picker-tile random" onClick={() => pick('random')}>
+              <span className="picker-name">🎲 {str.pickRandom}</span>
             </button>
-          ))}
+            {MINIGAME_IDS.map((id) => (
+              <button key={id} type="button" className="picker-tile" onClick={() => pick(id)}>
+                <span className="picker-name">{str.game[id].title}</span>
+                {id === dayGameId && <span className="picker-day" title={str.pickDayTitle}>🎯 ×2</span>}
+                {best[id] !== undefined && <span className="mg-chip">{str.mgBest(best[id]!)}</span>}
+              </button>
+            ))}
+          </div>
+          {sectionVisible && (
+            <section className="lb" aria-label={str.lbTitle}>
+              <p className="lb-title">
+                {str.lbTitle} · {str.game[dayGameId].title}
+              </p>
+              {shown !== null ? (
+                <>
+                  {shown.you !== null && <p className="lb-you">{str.lbYou(shown.you)}</p>}
+                  <ul className="lb-rows">
+                    {shown.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
+                      <li key={r.place} className={r.place === shown.you ? 'lb-row me' : 'lb-row'}>
+                        <span className="lb-place num">{r.place}</span>
+                        <span className="lb-name">{r.name || str.lbAnon}</span>
+                        <span className="lb-best num">{r.best}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : fetched === 'empty' ? (
+                <p className="lb-empty">{str.lbEmpty}</p>
+              ) : fetched === 'offline' ? (
+                <p className="lb-empty">{str.lbOffline}</p>
+              ) : (
+                <p className="lb-empty">{str.lbLoading}</p>
+              )}
+            </section>
+          )}
         </div>
-        {sectionVisible && (
-          <section className="lb" aria-label={str.lbTitle}>
-            <p className="lb-title">
-              {str.lbTitle} · {str.game[dayGameId].title}
-            </p>
-            {shown !== null ? (
-              <>
-                {shown.you !== null && <p className="lb-you">{str.lbYou(shown.you)}</p>}
-                <ul className="lb-rows">
-                  {shown.rows.slice(0, LB_ROWS_SHOWN).map((r) => (
-                    <li key={r.place} className={r.place === shown.you ? 'lb-row me' : 'lb-row'}>
-                      <span className="lb-place num">{r.place}</span>
-                      <span className="lb-name">{r.name || str.lbAnon}</span>
-                      <span className="lb-best num">{r.best}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : fetched === 'empty' ? (
-              <p className="lb-empty">{str.lbEmpty}</p>
-            ) : fetched === 'offline' ? (
-              <p className="lb-empty">{str.lbOffline}</p>
-            ) : (
-              <p className="lb-empty">{str.lbLoading}</p>
-            )}
-          </section>
-        )}
       </section>
     </div>
   )

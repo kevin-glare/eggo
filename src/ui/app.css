@@ -1693,8 +1693,9 @@ body {
   white-space: nowrap;
 }
 
-/* выбор мини-игры: колонка плиток в языке панелей оверлея */
-.picker-list {
+/* столбец пикера: плитки целиком, ниже — таблица; листается всё вместе,
+   таблица не делит высоту со списком и никогда его не перекрывает */
+.picker-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1706,11 +1707,20 @@ body {
   gap: 10px;
 }
 
+/* выбор мини-игры: колонка плиток натуральной высоты внутри скролла */
+.picker-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* лидерборд игры дня в пикере: топ-строки под плитками */
 .lb {
+  flex-shrink: 0;
   width: 100%;
   max-width: 480px;
-  margin: 4px auto 12px;
+  margin: 0 auto;
   padding: 12px 16px;
   border: 1px solid var(--stroke);
   border-radius: 16px;
