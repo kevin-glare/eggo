@@ -83,8 +83,10 @@ export interface MinigameResult {
 
 /**
  * Итог доигранной партии — одно событие игрока. Рекорд записывается всегда
- * и платит звёздочками с радостью. Сыгранная партия сверху даёт звёздочку,
- * опыт дружбы, «Непоседу» и — в игре дня — задание «сыграть в игру дня».
+ * и платит звёздочками с радостью. Задание «сыграть в игру дня» — тоже за
+ * любую доигранную партию: в играх на реакцию партия до первой ошибки часто
+ * короче порога, а задание одноразовое в день — фарма нет. Сыгранная партия
+ * сверху даёт звёздочку, опыт дружбы и «Непоседу».
  */
 export function applyMinigameOutcome(
   state: PetState,
@@ -97,10 +99,10 @@ export function applyMinigameOutcome(
   const rec = recordMinigameScore(state, id, outcome.score, config)
   const bonus = minigameBonus(rec.isRecord, isDailyGame, config)
   let next = applyMinigameBonus(rec.state, bonus)
+  // партия в игру дня отмечается в задании «сыграть в игру дня» — без порога
+  if (isDailyGame) next = recordQuest(next, 'gameOfDay', config, nowMs)
   const counted = partyCounts(outcome.durationMs, config)
   if (counted) {
-    // партия в игру дня отмечается в задании «сыграть в игру дня»
-    if (isDailyGame) next = recordQuest(next, 'gameOfDay', config, nowMs)
     next = earnPartyStars(next, outcome.durationMs, config)
     // партия — тоже забота: опыт дружбы сверху действия play
     next = addXp(next, config.friendship.xpPerMinigame)

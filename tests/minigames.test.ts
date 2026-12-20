@@ -290,11 +290,23 @@ describe('итог партии — applyMinigameOutcome', () => {
     expect(res.state.daily?.progress).toEqual([0, 0])
   })
 
-  it('короткая партия платит только рекордом: без звёздочки, опыта, черты и задания', () => {
+  it('короткая партия в игру дня всё равно засчитывает задание: оно одноразовое в день', () => {
+    const pet = petToday()
+    const short = applyMinigameOutcome(pet, 'memory', { score: 0, durationMs: LONG - 1 }, config, true, NOW)
+    expect(short.counted).toBe(false)
+    expect(short.state.daily?.progress).toEqual([1, 0])
+    // цель не перепрыгивается: вторая партия не даёт прогресса
+    const again = applyMinigameOutcome(short.state, 'memory', { score: 0, durationMs: LONG }, config, true, NOW)
+    expect(again.state.daily?.progress).toEqual([1, 0])
+  })
+
+  it('короткая партия платит только рекордом: без звёздочки, опыта и черты', () => {
     const pet = petToday()
     const short = applyMinigameOutcome(pet, 'memory', { score: 0, durationMs: LONG - 1 }, config, true, NOW)
     expect(short).toMatchObject({ counted: false, isRecord: false, stars: 0, bonus: 0 })
-    expect(short.state).toBe(pet)
+    expect(short.state.stars).toBe(pet.stars)
+    expect(short.state.xp).toBe(pet.xp)
+    expect(short.state.character.gamesPlayed).toBe(pet.character.gamesPlayed)
     // рекорд в короткой партии — всё равно рекорд
     const record = applyMinigameOutcome(pet, 'memory', { score: 50, durationMs: 0 }, config, true, NOW)
     expect(record.isRecord).toBe(true)
@@ -302,6 +314,7 @@ describe('итог партии — applyMinigameOutcome', () => {
     expect(record.state.minigameBest.memory).toBe(50)
     expect(record.state.xp).toBe(pet.xp)
     expect(record.state.character.gamesPlayed).toBe(pet.character.gamesPlayed)
-    expect(record.state.daily?.progress).toEqual([0, 0])
+    // но задание игры дня короткая партия теперь тоже засчитывает
+    expect(record.state.daily?.progress).toEqual([1, 0])
   })
 })

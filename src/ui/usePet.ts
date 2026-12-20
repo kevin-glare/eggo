@@ -505,7 +505,8 @@ useEffect(() => {
       const base = playPet()
       const current = base?.state ?? petRef.current
       if (current === null) return { isRecord: false, bonus: 0, stars: 0, counted: false }
-      // рекорд — всегда; звёздочка, опыт, «Непоседа» и задание игры дня — только сыгранной партией
+      // рекорд и задание игры дня — за любую доигранную партию; звёздочка,
+      // опыт и «Непоседа» — только сыгранной (не короче playMinMs)
       const nowMs = Date.now()
       const rec = applyMinigameOutcome(current, id, outcome, config, dayGame(dayKey(nowMs)) === id, nowMs)
       if (rec.state !== current) {
